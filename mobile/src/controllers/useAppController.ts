@@ -151,6 +151,7 @@ import {
 } from "../models/settlement";
 import { buildSettlementAdjustmentOrders } from "./settlementController";
 import { getSyncInvalidationPlan } from "./syncQueueInvalidation";
+import { recoverPendingCreateJobs } from "./syncQueueRecovery";
 import {
   getRunnableSyncJobs,
   getSyncEntity,
@@ -341,72 +342,6 @@ function countInclusiveIsoDateDays(from: string, to: string): number {
   }
 
   return Math.floor((toTime - fromTime) / 86400000) + 1;
-}
-
-function buildOrderCreateSyncJob(order: LocalOrder): SyncJob {
-  const payload: CreateOrderPayload = {
-    clientOrderId: order.clientOrderId,
-    storeId: order.storeId,
-    cashierName: order.cashierName,
-    status: order.status,
-    paymentMethod: order.paymentMethod,
-    subtotal: order.subtotal,
-    discount: order.discount,
-    tax: order.tax,
-    total: order.total,
-    items: order.items,
-    orderedAt: order.orderedAt,
-    note: order.note,
-  };
-
-  return {
-    id: makeId("job"),
-    referenceId: order.clientOrderId,
-    retries: 0,
-    createdAt: order.createdLocallyAt || order.orderedAt,
-    entity: "ORDER",
-    action: "CREATE",
-    payload,
-  };
-}
-
-function buildDailySettlementCreateSyncJob(
-  settlement: LocalDailySettlement,
-): SyncJob {
-  const payload: CreateDailySettlementPayload = {
-    clientClosureId: settlement.clientClosureId,
-    storeId: settlement.storeId,
-    businessDate: settlement.businessDate,
-    cashBoxAmount: settlement.cashBoxAmount,
-    sharesAmount: settlement.sharesAmount,
-    actualRemainingAmount: settlement.actualRemainingAmount,
-    expectedRevenue: settlement.expectedRevenue,
-    carryInAmount: settlement.carryInAmount,
-    cycleStartedAt: settlement.cycleStartedAt,
-    salesAmount: settlement.salesAmount,
-    refundAmount: settlement.refundAmount,
-    expensesAmount: settlement.expensesAmount,
-    purchasesAmount: settlement.purchasesAmount,
-    tawasiAmount: settlement.tawasiAmount,
-    employeeWithdrawalsAmount: settlement.employeeWithdrawalsAmount,
-    ordersCount: settlement.ordersCount,
-    expensesCount: settlement.expensesCount,
-    purchasesCount: settlement.purchasesCount,
-    withdrawalsCount: settlement.withdrawalsCount,
-    paymentsAmount: settlement.paymentsAmount,
-    note: settlement.note,
-    syncedAt: settlement.syncedAt,
-  };
-
-  return {
-    id: makeId("job"),
-    referenceId: settlement.clientClosureId,
-    retries: 0,
-    createdAt: settlement.createdLocallyAt || settlement.syncedAt,
-    entity: "DAILY_SETTLEMENT",
-    action: "CREATE",
-    payload,
-  };
 }
 
 class UnsupportedSyncOperationError extends Error {}
@@ -5882,19 +5817,9 @@ export function useAppController() {
           .map(correctCachedPurchaseDate)
           .filter((item) => item.synced !== true);
         const correctedQueue = cachedQueue.map(correctPurchaseSyncJobDate);
-        const recoveredOrderQueue = cachedOrders
-          .filter((order) => order.synced !== true)
-          .reduce<SyncJob[]>(
-            (next, order) => mergeSyncJobs(next, buildOrderCreateSyncJob(order)),
-            correctedQueue,
-          );
-        const recoveredQueue = cachedSettlements
-          .filter((settlement) => settlement.synced !== true)
-          .reduce<SyncJob[]>(
-            (next, settlement) =>
-              mergeSyncJobs(next, buildDailySettlementCreateSyncJob(settlement)),
-            recoveredOrderQueue,
-          );
+        const recoveredQueue = recoverPendingCreateJobs(
+          correctedQueue, cachedOrders, cachedSettlements, makeId,
+        );
         if (
           correctedPurchases.length !== cachedPurchases.length ||
           correctedPurchases.some(

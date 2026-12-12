@@ -120,4 +120,41 @@ assert.equal(isClientIdentifierConflict(409, JSON.stringify({
 })), true);
 assert.equal(isClientIdentifierConflict(409, "Unknown conflict"), false);
 
-console.log("sync invalidation, retry and settlement policy tests passed");
+const { recoverPendingCreateJobs } = require(path.join(
+  __dirname, "../src/controllers/syncQueueRecovery.ts",
+));
+let recoveryIds = 0;
+const makeRecoveryId = (prefix) => prefix + "_" + ++recoveryIds;
+const cachedSettlement = {
+  clientClosureId: "closure-1",
+  storeId: "store-1",
+  businessDate: "2026-01-01",
+  cashBoxAmount: 20,
+  sharesAmount: 10,
+  actualRemainingAmount: 50,
+  synced: false,
+  createdLocallyAt: "2026-01-01T00:00:00.000Z",
+  syncedAt: "2026-01-01T00:00:00.000Z",
+  inventorySnapshots: [{ productClientId: "cake", quantity: 3.25 }],
+};
+const recovered = recoverPendingCreateJobs([], [], [cachedSettlement], makeRecoveryId);
+assert.equal(recovered.length, 1);
+assert.deepEqual(recovered[0].payload.inventorySnapshots, cachedSettlement.inventorySnapshots);
+const existingFailure = {
+  ...recovered[0],
+  retries: 5,
+  permanentFailure: true,
+  payload: { ...recovered[0].payload, inventorySnapshots: undefined },
+};
+const restored = recoverPendingCreateJobs([existingFailure], [], [cachedSettlement], makeRecoveryId);
+assert.equal(restored.length, 1);
+assert.equal(restored[0].id, existingFailure.id);
+assert.equal(restored[0].retries, 5);
+assert.equal(restored[0].permanentFailure, true);
+assert.deepEqual(restored[0].payload.inventorySnapshots, cachedSettlement.inventorySnapshots);
+assert.deepEqual(recoverPendingCreateJobs([], [], [{ ...cachedSettlement, synced: true }], makeRecoveryId), []);
+const differentStore = { ...cachedSettlement, storeId: "store-2" };
+assert.equal(recoverPendingCreateJobs(recovered, [], [differentStore], makeRecoveryId).length, 2);
+assert.equal(recoverPendingCreateJobs(recovered, [], [cachedSettlement], makeRecoveryId)[0], recovered[0]);
+
+console.log("sync invalidation, retry, settlement policy and recovery tests passed");
