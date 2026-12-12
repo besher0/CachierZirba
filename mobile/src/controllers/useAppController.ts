@@ -154,6 +154,7 @@ import { buildSettlementAdjustmentOrders } from "./settlementController";
 import { getSyncInvalidationPlan } from "./syncQueueInvalidation";
 import { recoverPendingCreateJobs } from "./syncQueueRecovery";
 import { buildOfflineInventory } from "./offlineInventory";
+import { createDeferredArrayWriter } from "./deferredArrayWriter";
 import { buildPurchaseInvoiceHtml, type TodayPurchaseInvoiceRow, type TodayPurchasePaymentRow } from "./purchaseInvoiceHtml";
 import {
   confirmedMissing,
@@ -466,26 +467,9 @@ export function useAppController() {
   const syncQueueRef = useRef<() => Promise<void>>(async () => {});
   const [syncRetryTick, setSyncRetryTick] = useState(0);
   const pendingOrderSyncMarkIdsRef = useRef<Set<string>>(new Set());
-  const syncQueuePersistenceRef = useRef<Promise<void>>(Promise.resolve());
-  const pendingSyncQueuePersistenceRef = useRef<{
-    timeout: ReturnType<typeof setTimeout>;
-    value: SyncJob[];
-    version: number;
-  } | null>(null);
-  const syncQueuePersistenceVersionRef = useRef(0);
-  const ordersPersistenceRef = useRef<Promise<void>>(Promise.resolve());
-  const pendingOrdersPersistenceRef = useRef<{
-    timeout: ReturnType<typeof setTimeout>;
-    value: LocalOrder[];
-    version: number;
-  } | null>(null);
-  const ordersPersistenceVersionRef = useRef(0);
   const reportOrdersSyncVersionRef = useRef(0);
   const heavyReportScreenVersionRef = useRef(0);
   const hasLoadedCashCarryRef = useRef(false);
-  const deferredArrayPersistenceRef = useRef<
-    Map<string, { timeout: ReturnType<typeof setTimeout>; value: unknown[] }>
-  >(new Map());
   const refreshTimestampsRef = useRef<RefreshTimestamps>({});
   const resourceRefreshPromisesRef = useRef<Map<string, Promise<boolean>>>(
     new Map(),
@@ -3153,126 +3137,24 @@ export function useAppController() {
     [logout],
   );
 
-  const persistArrayDeferred = useCallback((key: string, value: unknown[]) => {
-    const previous = deferredArrayPersistenceRef.current.get(key);
-    if (previous) {
-      clearTimeout(previous.timeout);
-    }
-
-    const timeout = setTimeout(() => {
-      const pending = deferredArrayPersistenceRef.current.get(key);
-      if (!pending || pending.timeout !== timeout) {
-        return;
-      }
-
-      deferredArrayPersistenceRef.current.delete(key);
-      InteractionManager.runAfterInteractions(() => {
-        void saveArray(key, pending.value);
-      });
-    }, 350);
-
-    deferredArrayPersistenceRef.current.set(key, { timeout, value });
-  }, []);
-
-  const flushDeferredArrayPersistence = useCallback(() => {
-    deferredArrayPersistenceRef.current.forEach(({ timeout, value }, key) => {
-      clearTimeout(timeout);
-      void saveArray(key, value);
+  const [storageWriters] = useState(() => {
+    const writer = createDeferredArrayWriter({
+      write: saveArray,
+      afterInteractions: (callback) => { InteractionManager.runAfterInteractions(callback); },
     });
-    deferredArrayPersistenceRef.current.clear();
-  }, []);
-
-  const persistSyncQueueNow = useCallback((next: SyncJob[]) => {
-    syncQueuePersistenceRef.current = syncQueuePersistenceRef.current
-      .catch(() => undefined)
-      .then(() => saveArray(STORAGE_KEYS.syncQueue, next));
-  }, []);
-
-  const persistSyncQueue = useCallback((next: SyncJob[]) => {
-    const previous = pendingSyncQueuePersistenceRef.current;
-    if (previous) {
-      clearTimeout(previous.timeout);
-    }
-
-    const version = syncQueuePersistenceVersionRef.current + 1;
-    syncQueuePersistenceVersionRef.current = version;
-    const timeout = setTimeout(() => {
-      const pending = pendingSyncQueuePersistenceRef.current;
-      if (!pending || pending.timeout !== timeout) {
-        return;
-      }
-
-      pendingSyncQueuePersistenceRef.current = null;
-      InteractionManager.runAfterInteractions(() => {
-        if (syncQueuePersistenceVersionRef.current === version) {
-          persistSyncQueueNow(pending.value);
-        }
-      });
-    }, 350);
-
-    pendingSyncQueuePersistenceRef.current = { timeout, value: next, version };
-  }, [persistSyncQueueNow]);
-
-  const flushSyncQueuePersistence = useCallback(() => {
-    const pending = pendingSyncQueuePersistenceRef.current;
-    if (!pending) {
-      return;
-    }
-
-    clearTimeout(pending.timeout);
-    pendingSyncQueuePersistenceRef.current = null;
-    syncQueuePersistenceVersionRef.current = Math.max(
-      syncQueuePersistenceVersionRef.current,
-      pending.version,
-    );
-    persistSyncQueueNow(pending.value);
-  }, [persistSyncQueueNow]);
-
-  const persistOrdersNow = useCallback((next: LocalOrder[]) => {
-    ordersPersistenceRef.current = ordersPersistenceRef.current
-      .catch(() => undefined)
-      .then(() => saveArray(STORAGE_KEYS.orders, next));
-  }, []);
-
-  const persistOrders = useCallback((next: LocalOrder[]) => {
-    const previous = pendingOrdersPersistenceRef.current;
-    if (previous) {
-      clearTimeout(previous.timeout);
-    }
-
-    const version = ordersPersistenceVersionRef.current + 1;
-    ordersPersistenceVersionRef.current = version;
-    const timeout = setTimeout(() => {
-      const pending = pendingOrdersPersistenceRef.current;
-      if (!pending || pending.timeout !== timeout) {
-        return;
-      }
-
-      pendingOrdersPersistenceRef.current = null;
-      InteractionManager.runAfterInteractions(() => {
-        if (ordersPersistenceVersionRef.current === version) {
-          persistOrdersNow(pending.value);
-        }
-      });
-    }, 250);
-
-    pendingOrdersPersistenceRef.current = { timeout, value: next, version };
-  }, [persistOrdersNow]);
-
-  const flushOrdersPersistence = useCallback(() => {
-    const pending = pendingOrdersPersistenceRef.current;
-    if (!pending) {
-      return;
-    }
-
-    clearTimeout(pending.timeout);
-    pendingOrdersPersistenceRef.current = null;
-    ordersPersistenceVersionRef.current = Math.max(
-      ordersPersistenceVersionRef.current,
-      pending.version,
-    );
-    persistOrdersNow(pending.value);
-  }, [persistOrdersNow]);
+    return {
+      persistArrayDeferred: (key: string, value: unknown[]) => writer.schedule(key, value, 350),
+      persistSyncQueue: (next: SyncJob[]) => writer.schedule(STORAGE_KEYS.syncQueue, next, 350),
+      persistOrders: (next: LocalOrder[]) => writer.schedule(STORAGE_KEYS.orders, next, 250),
+      flushDeferredArrayPersistence: writer.flushAll,
+      flushOrdersPersistence: () => writer.flush(STORAGE_KEYS.orders),
+      flushSyncQueuePersistence: () => writer.flush(STORAGE_KEYS.syncQueue),
+    };
+  });
+  const {
+    persistArrayDeferred, persistSyncQueue, persistOrders,
+    flushDeferredArrayPersistence, flushOrdersPersistence, flushSyncQueuePersistence,
+  } = storageWriters;
 
   const applyOrderSyncMarks = useCallback((referenceIds: ReadonlySet<string>) => {
     if (referenceIds.size === 0) {
