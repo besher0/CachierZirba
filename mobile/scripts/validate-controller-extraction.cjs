@@ -41,7 +41,7 @@ const specs=[
 ['useSettlementCycleView','shouldComputePurchaseReports','allMergedOrderRows'],
 ['useCycleHistoryFilters','isInCurrentSettlementCycle','purchaseHistorySummaryRows'],
 ['useAuthActions','logout','storageWriters'],
-['useAdminCashboxActions','updateAdminCashboxWithdrawalAmountInput','markResourceFresh'],
+['useAdminCashboxActions','updateAdminCashboxWithdrawalAmountInput','invalidateRefreshResources'],
 ['useSessionValidation','validateSession','syncQueue'],
 ['useSettlementInputActions','updateCashBoxInput','addProductToCart']
 ];
