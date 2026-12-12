@@ -24,3 +24,6 @@ Then verify login, disabled account rejection, cross-store authorization, offlin
 
 ## Remaining work
 Financial exact numeric storage and server-side calculations need historical-data and offline reconciliation tests; product identifier migration, controller decomposition, PostgreSQL integration tests, CI, backup recovery and performance measurement are separate changes.
+
+## Financial consistency observation
+`ORDER_TOTAL_VALIDATION=warn` (default when absent) checks the sum of submitted line totals and subtotal/discount/tax arithmetic using integer minor units. It logs issue categories only, without customer data or amounts. It does not change order values, compare against current catalog prices, or block an existing offline client. `enforce` rejects inconsistent new orders; test and reconcile historical/offline scenarios before enabling it. `off` disables observation. Existing idempotent retries remain unaffected. Converting PostgreSQL `real` columns to exact decimal storage remains a separate data migration requiring a verified backup and reconciliation.

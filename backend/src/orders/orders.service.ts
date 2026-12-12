@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
@@ -17,9 +17,11 @@ import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { Order } from './entities/order.entity';
 import { OrderStatus } from './enums/order-status.enum';
 import { PaymentMethod } from './enums/payment-method.enum';
+import { checkOrderFinancialConsistency } from './order-financial-consistency';
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
@@ -38,6 +40,17 @@ export class OrdersService {
 
     if (existing) {
       return assertSameStoreReplay(existing, scopedStoreId);
+    }
+
+    // Observe existing client behavior first; enforcing is an explicit rollout choice.
+    if (process.env.ORDER_TOTAL_VALIDATION !== 'off') {
+      const issues = checkOrderFinancialConsistency(dto);
+      if (issues.length) {
+        if (process.env.ORDER_TOTAL_VALIDATION === 'enforce') {
+          throw new BadRequestException('Order totals are inconsistent.');
+        }
+        this.logger.warn('Order financial consistency: ' + issues.join(', '));
+      }
     }
 
     try {
