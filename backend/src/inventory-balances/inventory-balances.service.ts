@@ -387,7 +387,13 @@ export class InventoryBalancesService {
     manager: EntityManager,
     deltas: ProductQuantityDelta[],
   ): Promise<void> {
-    for (const delta of deltas) {
+    // Acquire balance row locks in a stable order across multi-product writes.
+    const orderedDeltas = [...deltas].sort((a, b) => {
+      const aKey = JSON.stringify([a.storeId, a.productClientId]);
+      const bKey = JSON.stringify([b.storeId, b.productClientId]);
+      return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;
+    });
+    for (const delta of orderedDeltas) {
       if (delta.delta === 0) {
         continue;
       }

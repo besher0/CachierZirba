@@ -1,0 +1,95 @@
+import { DataSource } from 'typeorm';
+import { UserRole } from '../src/auth/enums/user-role.enum';
+import { AuthUser } from '../src/auth/interfaces/auth-user.interface';
+import { createTypeOrmOptions } from '../src/database/typeorm.config';
+import { InventoryBalance } from '../src/inventory-balances/entities/inventory-balance.entity';
+import { InventorySettlementSnapshot } from '../src/inventory-balances/entities/inventory-settlement-snapshot.entity';
+import { InventoryBalancesService } from '../src/inventory-balances/inventory-balances.service';
+import { Product } from '../src/products/entities/product.entity';
+import { Purchase } from '../src/purchases/entities/purchase.entity';
+import { PurchasesService } from '../src/purchases/purchases.service';
+import { Store } from '../src/stores/entities/store.entity';
+import { StoresService } from '../src/stores/stores.service';
+
+const testUrl = process.env.ZIRBA_TEST_POSTGRES_URL;
+const postgresDescribe = testUrl ? describe : describe.skip;
+
+postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
+  let db: DataSource;
+  let service: PurchasesService;
+  let storeId: string;
+  const admin: AuthUser = {
+    id: 'test-admin', username: 'test-admin', displayName: 'Test',
+    role: UserRole.ADMIN, storeId: null,
+  };
+
+  beforeAll(async () => {
+    const url = new URL(testUrl!);
+    // This suite creates its own schema. Never accept a remote or production DB.
+    if (!['localhost', '127.0.0.1'].includes(url.hostname) ||
+        url.pathname !== '/zirba_ci' || process.env.NODE_ENV !== 'test') {
+      throw new Error('Postgres integration tests require the local zirba_ci test database.');
+    }
+    db = new DataSource({
+      type: 'postgres',
+      url: testUrl,
+      ssl: false,
+      entities: createTypeOrmOptions({ migrations: [], synchronize: false }).entities,
+      synchronize: true,
+      dropSchema: true,
+      migrationsRun: false,
+    });
+    await db.initialize();
+    const storeRepository = db.getRepository(Store);
+    const store = await storeRepository.save({
+      name: 'CI store', code: 'CI_STORE', isActive: true, cashCarryAmount: 0,
+    });
+    storeId = store.id;
+    await db.getRepository(Product).save({
+      clientProductId: 'ci-product', name: 'CI Product', unitType: 'KG',
+      price: 10, costPrice: 5, syncedAt: new Date(),
+    });
+    const balances = new InventoryBalancesService(
+      db, db.getRepository(InventoryBalance), db.getRepository(InventorySettlementSnapshot),
+    );
+    service = new PurchasesService(
+      db.getRepository(Purchase), new StoresService(storeRepository), balances,
+    );
+  }, 30000);
+
+  afterAll(async () => {
+    if (db?.isInitialized) await db.destroy();
+  });
+
+  async function balance(): Promise<number> {
+    const row = await db.getRepository(InventoryBalance).findOneByOrFail({
+      storeId, productClientId: 'ci-product',
+    });
+    return Number(row.quantity);
+  }
+
+  it('uses the committed previous quantity during concurrent edits and removes stock exactly once', async () => {
+    const id = 'ci-purchase';
+    await service.create({
+      clientPurchaseId: id, storeId, productName: 'CI Product', quantity: 5,
+      unitCost: 5, totalCost: 25, purchaseDate: '2026-08-27',
+    }, admin);
+    expect(await balance()).toBe(5);
+
+    await Promise.all([
+      service.update(id, { quantity: 7, totalCost: 35 }, admin),
+      service.update(id, { quantity: 9, totalCost: 45 }, admin),
+    ]);
+    const final = await db.getRepository(Purchase).findOneByOrFail({ clientPurchaseId: id });
+    expect([7, 9]).toContain(final.quantity);
+    expect(await balance()).toBe(final.quantity);
+
+    const results = await Promise.allSettled([
+      service.remove(id, admin),
+      service.remove(id, admin),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(await db.getRepository(Purchase).countBy({ clientPurchaseId: id })).toBe(0);
+    expect(await balance()).toBe(0);
+  }, 30000);
+});

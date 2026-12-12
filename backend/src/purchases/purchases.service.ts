@@ -4,7 +4,7 @@
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
 import { AuthUser } from '../auth/interfaces/auth-user.interface';
 import { assertSameStoreReplay } from '../common/assert-same-store-replay';
@@ -76,10 +76,10 @@ export class PurchasesService {
     dto: UpdatePurchaseDto,
     authUser: AuthUser,
   ): Promise<Purchase> {
-    const record = await this.findByClientPurchaseId(clientPurchaseId);
-    this.assertRecordWritePermission(record, authUser);
-
-    await this.inventoryBalancesService.runInTransaction(async (manager) => {
+    return this.inventoryBalancesService.runInTransaction(async (manager) => {
+      const repository = manager.getRepository(Purchase);
+      const record = await this.findPurchaseForMutation(manager, clientPurchaseId);
+      this.assertRecordWritePermission(record, authUser);
       await this.inventoryBalancesService.applyPurchaseDelta(
         manager,
         record,
@@ -124,23 +124,25 @@ export class PurchasesService {
 
       record.syncedAt = dto.syncedAt ? new Date(dto.syncedAt) : new Date();
 
-      const savedRecord = await manager.getRepository(Purchase).save(record);
+      const savedRecord = await repository.save(record);
       await this.inventoryBalancesService.applyPurchaseDelta(
         manager,
         savedRecord,
       );
+      return repository.findOneOrFail({
+        where: { id: savedRecord.id },
+        relations: { store: true },
+      });
     });
-    return this.findById(record.id);
   }
 
   async remove(
     clientPurchaseId: string,
     authUser: AuthUser,
   ): Promise<{ deleted: true }> {
-    const record = await this.findByClientPurchaseId(clientPurchaseId);
-    this.assertRecordWritePermission(record, authUser);
-
     await this.inventoryBalancesService.runInTransaction(async (manager) => {
+      const record = await this.findPurchaseForMutation(manager, clientPurchaseId);
+      this.assertRecordWritePermission(record, authUser);
       await this.inventoryBalancesService.applyPurchaseDelta(
         manager,
         record,
@@ -190,6 +192,27 @@ export class PurchasesService {
     qb.take(limit);
 
     return qb.getMany();
+  }
+
+  private async findPurchaseForMutation(
+    manager: EntityManager,
+    clientPurchaseId: string,
+  ): Promise<Purchase> {
+    // Read the latest row under the same transaction that reverses its stock delta.
+    // Avoid joining Store in the FOR UPDATE query; PostgreSQL cannot lock the
+    // nullable side of an outer join. SQLite has no row-level locks.
+    const record = await manager.getRepository(Purchase).findOne({
+      where: { clientPurchaseId },
+      ...(manager.connection.options.type === 'postgres'
+        ? { lock: { mode: 'pessimistic_write' as const } }
+        : {}),
+    });
+    if (!record) {
+      throw new NotFoundException(
+        `Purchase with clientPurchaseId ${clientPurchaseId} was not found.`,
+      );
+    }
+    return record;
   }
 
   private async findById(id: string): Promise<Purchase> {
