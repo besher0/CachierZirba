@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
 import { AuthUser } from '../auth/interfaces/auth-user.interface';
+import { assertSameStoreReplay } from '../common/assert-same-store-replay';
 import { resolveListPagination } from '../common/list-pagination';
 import { isUniqueConstraintError } from '../database/is-unique-constraint-error';
 import { DailySettlement } from '../daily-settlements/entities/daily-settlement.entity';
@@ -36,7 +37,7 @@ export class ExpensesService {
     });
 
     if (existing) {
-      return existing;
+      return assertSameStoreReplay(existing, scopedStoreId);
     }
 
     try {
@@ -57,7 +58,7 @@ export class ExpensesService {
       return this.findById(saved.id);
     } catch (error: unknown) {
       if (isUniqueConstraintError(error)) {
-        return this.findByClientExpenseId(dto.clientExpenseId);
+        return assertSameStoreReplay(await this.findByClientExpenseId(dto.clientExpenseId), scopedStoreId);
       }
 
       throw error;
@@ -121,7 +122,8 @@ export class ExpensesService {
       .createQueryBuilder('e')
       .leftJoinAndSelect('e.store', 'store')
       .orderBy('e.expenseDate', 'DESC')
-      .addOrderBy('e.createdAt', 'DESC');
+      .addOrderBy('e.createdAt', 'DESC')
+      .addOrderBy('e.id', 'DESC');
 
     const scopedStoreId = this.resolveStoreForRead(query.storeId, authUser);
     if (scopedStoreId) {

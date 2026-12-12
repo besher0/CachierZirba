@@ -12,6 +12,7 @@ import {
 } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
 import { AuthUser } from '../auth/interfaces/auth-user.interface';
+import { assertSameStoreReplay } from '../common/assert-same-store-replay';
 import { resolveListPagination } from '../common/list-pagination';
 import { isUniqueConstraintError } from '../database/is-unique-constraint-error';
 import { EmployeeWithdrawal } from '../employees/entities/employee-withdrawal.entity';
@@ -71,7 +72,7 @@ export class DailySettlementsService {
     });
 
     if (existingClientRecord) {
-      return existingClientRecord;
+      return assertSameStoreReplay(existingClientRecord, scopedStoreId);
     }
 
     const sameDayRecord = await this.dailySettlementRepository.findOne({
@@ -144,7 +145,7 @@ export class DailySettlementsService {
         });
 
         if (byClientClosure) {
-          return byClientClosure;
+          return assertSameStoreReplay(byClientClosure, scopedStoreId);
         }
 
         const byStoreDate = await this.dailySettlementRepository.findOne({
@@ -175,7 +176,8 @@ export class DailySettlementsService {
       .leftJoinAndSelect('s.store', 'store')
       .orderBy('s.businessDate', 'DESC')
       .addOrderBy('s.syncedAt', 'DESC')
-      .addOrderBy('s.createdAt', 'DESC');
+      .addOrderBy('s.createdAt', 'DESC')
+      .addOrderBy('s.id', 'DESC');
 
     const scopedStoreId = this.resolveStoreForRead(query.storeId, authUser);
     if (scopedStoreId) {

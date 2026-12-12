@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
 import { AuthUser } from '../auth/interfaces/auth-user.interface';
+import { assertSameStoreReplay } from '../common/assert-same-store-replay';
 import { resolveListPagination } from '../common/list-pagination';
 import { isUniqueConstraintError } from '../database/is-unique-constraint-error';
 import { StoresService } from '../stores/stores.service';
@@ -39,7 +40,7 @@ export class EmployeesService {
     const { limit, offset } = resolveListPagination(query);
     return this.employeeRepository.find({
       where: scopedStoreId ? { storeId: scopedStoreId } : {},
-      order: { name: 'ASC', createdAt: 'ASC' },
+      order: { name: 'ASC', createdAt: 'ASC', id: 'ASC' },
       skip: offset,
       take: limit,
     });
@@ -51,7 +52,7 @@ export class EmployeesService {
       where: { clientEmployeeId: dto.clientEmployeeId },
     });
     if (existing) {
-      return existing;
+      return assertSameStoreReplay(existing, storeId);
     }
 
     try {
@@ -66,7 +67,7 @@ export class EmployeesService {
       );
     } catch (error: unknown) {
       if (isUniqueConstraintError(error)) {
-        return this.findEmployeeByClientId(dto.clientEmployeeId);
+        return assertSameStoreReplay(await this.findEmployeeByClientId(dto.clientEmployeeId), storeId);
       }
       throw error;
     }
@@ -109,7 +110,7 @@ export class EmployeesService {
     const { limit, offset } = resolveListPagination(query);
     return this.absenceRepository.find({
       where: scopedStoreId ? { storeId: scopedStoreId } : {},
-      order: { absenceDate: 'DESC', createdAt: 'DESC' },
+      order: { absenceDate: 'DESC', createdAt: 'DESC', id: 'DESC' },
       skip: offset,
       take: limit,
     });
@@ -125,7 +126,7 @@ export class EmployeesService {
       where: { clientAbsenceId: dto.clientAbsenceId },
     });
     if (existing) {
-      return existing;
+      return assertSameStoreReplay(existing, storeId);
     }
 
     try {
@@ -139,7 +140,7 @@ export class EmployeesService {
       );
     } catch (error: unknown) {
       if (isUniqueConstraintError(error)) {
-        return this.findAbsenceByClientId(dto.clientAbsenceId);
+        return assertSameStoreReplay(await this.findAbsenceByClientId(dto.clientAbsenceId), storeId);
       }
       throw error;
     }
@@ -169,7 +170,8 @@ export class EmployeesService {
     const qb = this.withdrawalRepository
       .createQueryBuilder('withdrawal')
       .orderBy('withdrawal.withdrawalDate', 'DESC')
-      .addOrderBy('withdrawal.createdAt', 'DESC');
+      .addOrderBy('withdrawal.createdAt', 'DESC')
+      .addOrderBy('withdrawal.id', 'DESC');
 
     if (scopedStoreId) {
       qb.andWhere('withdrawal.storeId = :storeId', { storeId: scopedStoreId });
@@ -200,7 +202,7 @@ export class EmployeesService {
       where: { clientWithdrawalId: dto.clientWithdrawalId },
     });
     if (existing) {
-      return existing;
+      return assertSameStoreReplay(existing, storeId);
     }
 
     try {
@@ -214,7 +216,7 @@ export class EmployeesService {
       );
     } catch (error: unknown) {
       if (isUniqueConstraintError(error)) {
-        return this.findWithdrawalByClientId(dto.clientWithdrawalId);
+        return assertSameStoreReplay(await this.findWithdrawalByClientId(dto.clientWithdrawalId), storeId);
       }
       throw error;
     }

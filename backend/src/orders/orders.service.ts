@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
@@ -7,6 +7,7 @@ import {
   toBusinessDayEndBoundary,
   toBusinessDayStartBoundary,
 } from '../common/business-date-boundaries';
+import { assertSameStoreReplay } from '../common/assert-same-store-replay';
 import { resolveListPagination } from '../common/list-pagination';
 import { isUniqueConstraintError } from '../database/is-unique-constraint-error';
 import { InventoryBalancesService } from '../inventory-balances/inventory-balances.service';
@@ -36,7 +37,7 @@ export class OrdersService {
     });
 
     if (existing) {
-      return this.assertOrderStore(existing, scopedStoreId);
+      return assertSameStoreReplay(existing, scopedStoreId);
     }
 
     try {
@@ -68,7 +69,7 @@ export class OrdersService {
     } catch (error: unknown) {
       if (isUniqueConstraintError(error)) {
         const existingOrder = await this.findByClientOrderId(dto.clientOrderId);
-        return this.assertOrderStore(existingOrder, scopedStoreId);
+        return assertSameStoreReplay(existingOrder, scopedStoreId);
       }
       throw error;
     }
@@ -135,13 +136,6 @@ export class OrdersService {
       );
     }
 
-    return order;
-  }
-
-  private assertOrderStore(order: Order, storeId: string): Order {
-    if (order.storeId !== storeId) {
-      throw new ConflictException('Order identifier is already in use.');
-    }
     return order;
   }
 

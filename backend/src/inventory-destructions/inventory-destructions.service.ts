@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
 import { AuthUser } from '../auth/interfaces/auth-user.interface';
+import { assertSameStoreReplay } from '../common/assert-same-store-replay';
 import { resolveListPagination } from '../common/list-pagination';
 import { isUniqueConstraintError } from '../database/is-unique-constraint-error';
 import { InventoryBalancesService } from '../inventory-balances/inventory-balances.service';
@@ -36,8 +37,7 @@ export class InventoryDestructionsService {
       relations: { store: true },
     });
     if (existing) {
-      this.assertWritableStore(existing.storeId, authUser);
-      return existing;
+      return assertSameStoreReplay(existing, scopedStoreId);
     }
 
     try {
@@ -68,8 +68,7 @@ export class InventoryDestructionsService {
         const existing = await this.findByClientDestructionId(
           dto.clientDestructionId,
         );
-        this.assertWritableStore(existing.storeId, authUser);
-        return existing;
+        return assertSameStoreReplay(existing, scopedStoreId);
       }
       throw error;
     }
@@ -84,7 +83,8 @@ export class InventoryDestructionsService {
       .createQueryBuilder('destruction')
       .leftJoinAndSelect('destruction.store', 'store')
       .orderBy('destruction.destroyedAt', 'DESC')
-      .addOrderBy('destruction.createdAt', 'DESC');
+      .addOrderBy('destruction.createdAt', 'DESC')
+      .addOrderBy('destruction.id', 'DESC');
 
     if (storeId) {
       qb.andWhere('destruction.storeId = :storeId', { storeId });
@@ -147,14 +147,6 @@ export class InventoryDestructionsService {
       return authUser.storeId;
     }
     return requestedStoreId;
-  }
-
-  private assertWritableStore(storeId: string, authUser: AuthUser): void {
-    if (authUser.role === UserRole.CASHIER && authUser.storeId !== storeId) {
-      throw new ForbiddenException(
-        'Cashier can only record inventory destruction for assigned store.',
-      );
-    }
   }
 
   private resolveStoreForRead(

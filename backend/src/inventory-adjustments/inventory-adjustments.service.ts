@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
 import { AuthUser } from '../auth/interfaces/auth-user.interface';
+import { assertSameStoreReplay } from '../common/assert-same-store-replay';
 import { resolveListPagination } from '../common/list-pagination';
 import { isUniqueConstraintError } from '../database/is-unique-constraint-error';
 import { InventoryBalancesService } from '../inventory-balances/inventory-balances.service';
@@ -38,7 +39,7 @@ export class InventoryAdjustmentsService {
       relations: { store: true },
     });
     if (existing) {
-      return existing;
+      return assertSameStoreReplay(existing, dto.storeId);
     }
 
     try {
@@ -66,7 +67,7 @@ export class InventoryAdjustmentsService {
       return this.findById(saved.id);
     } catch (error: unknown) {
       if (isUniqueConstraintError(error)) {
-        return this.findByClientAdjustmentId(dto.clientAdjustmentId);
+        return assertSameStoreReplay(await this.findByClientAdjustmentId(dto.clientAdjustmentId), dto.storeId);
       }
       throw error;
     }
@@ -81,7 +82,8 @@ export class InventoryAdjustmentsService {
       .createQueryBuilder('adjustment')
       .leftJoinAndSelect('adjustment.store', 'store')
       .orderBy('adjustment.adjustedAt', 'DESC')
-      .addOrderBy('adjustment.createdAt', 'DESC');
+      .addOrderBy('adjustment.createdAt', 'DESC')
+      .addOrderBy('adjustment.id', 'DESC');
 
     if (storeId) {
       qb.andWhere('adjustment.storeId = :storeId', { storeId });
