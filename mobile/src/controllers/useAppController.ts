@@ -152,6 +152,14 @@ import {
 import { buildSettlementAdjustmentOrders } from "./settlementController";
 import { getSyncInvalidationPlan } from "./syncQueueInvalidation";
 import {
+  getRunnableSyncJobs,
+  getSyncEntity,
+  isAuditOrder,
+  isClientIdentifierConflict,
+  isExistingSettlementConflict,
+  settlementDependencyKey,
+} from "./syncQueuePolicy";
+import {
   getNextSyncRetryDelayMs,
   SYNC_RETRY_BASE_DELAY_MS,
 } from "./syncQueueRetry";
@@ -415,6 +423,7 @@ function escapeHtml(value: unknown): string {
 function isPermanentSyncError(error: unknown): boolean {
   return (
     error instanceof UnsupportedSyncOperationError ||
+    (error instanceof ApiError && isClientIdentifierConflict(error.status, error.bodyText)) ||
     (error instanceof ApiError &&
       error.status >= 400 &&
       error.status < 500 &&
@@ -5327,30 +5336,7 @@ export function useAppController() {
       return;
     }
 
-    const jobsToSync = queue
-      .filter((job) => !job.permanentFailure)
-      .map((job, index) => ({ job, index }))
-      .sort((a, b) => {
-        if (a.job.createdAt === b.job.createdAt) {
-          const aEntity = a.job.entity ?? a.job.type;
-          const bEntity = b.job.entity ?? b.job.type;
-          const aIsAuditOrder =
-            aEntity === "ORDER" && a.job.referenceId.startsWith("audit_");
-          const bIsAuditOrder =
-            bEntity === "ORDER" && b.job.referenceId.startsWith("audit_");
-
-          if (aEntity === "DAILY_SETTLEMENT" && bIsAuditOrder) {
-            return -1;
-          }
-
-          if (aIsAuditOrder && bEntity === "DAILY_SETTLEMENT") {
-            return 1;
-          }
-        }
-
-        return a.index - b.index;
-      })
-      .map((entry) => entry.job);
+    const jobsToSync = getRunnableSyncJobs(queue);
     if (jobsToSync.length === 0) {
       const permanentlyFailedCount = queue.filter(
         (job) => job.permanentFailure,
@@ -5372,19 +5358,23 @@ export function useAppController() {
     const completedJobIds = new Set<string>();
     const retryJobs = new Map<string, SyncJob>();
     const blockedSettlementAdjustmentTimes = new Set<string>();
+    const pendingSettlementTimes = new Set(
+      queue.filter((job) => getSyncEntity(job) === "DAILY_SETTLEMENT")
+        .map(settlementDependencyKey),
+    );
     let stoppedForConnection = false;
     let stoppedForAuthentication = false;
 
     for (let index = 0; index < jobsToSync.length; index += 1) {
       const job = jobsToSync[index];
-      const precheckEntity = job.entity ?? job.type;
-      if (
-        precheckEntity === "ORDER" &&
-        blockedSettlementAdjustmentTimes.has(job.createdAt) &&
-        job.referenceId.startsWith("audit_")
-      ) {
-        completedJobIds.add(job.id);
-        continue;
+      const dependencyKey = settlementDependencyKey(job);
+      if (isAuditOrder(job)) {
+        if (blockedSettlementAdjustmentTimes.has(dependencyKey)) {
+          completedJobIds.add(job.id);
+          continue;
+        }
+        // Never send audit orders while their settlement is still unresolved.
+        if (pendingSettlementTimes.has(dependencyKey)) continue;
       }
 
       inFlightSyncJobIdsRef.current.add(job.id);
@@ -5416,6 +5406,7 @@ export function useAppController() {
           });
           upsertRemoteSettlement(settlement);
           markSettlementSynced(job.referenceId);
+          pendingSettlementTimes.delete(dependencyKey);
         } else if (entity === "EXPENSE" && action === "CREATE") {
           let payload = job.payload as CreateExpensePayload;
           const matchingExpense = expenses.find(
@@ -5630,10 +5621,11 @@ export function useAppController() {
         if (
           entity === "DAILY_SETTLEMENT" &&
           error instanceof ApiError &&
-          error.status === 409
+          isExistingSettlementConflict(error.status, error.bodyText)
         ) {
           completedJobIds.add(job.id);
-          blockedSettlementAdjustmentTimes.add(job.createdAt);
+          blockedSettlementAdjustmentTimes.add(dependencyKey);
+          pendingSettlementTimes.delete(dependencyKey);
           markSettlementSynced(job.referenceId);
           removeSettlementAdjustmentOrders(job.createdAt);
           invalidateRefreshResources(job);
@@ -7229,7 +7221,11 @@ export function useAppController() {
         void refreshDailySettlementsData();
         return;
       } catch (error: unknown) {
-        if (error instanceof ApiError && error.status === 409) {
+        if (
+          !postedSettlement &&
+          error instanceof ApiError &&
+          isExistingSettlementConflict(error.status, error.bodyText)
+        ) {
           markSettlementSynced(clientClosureId);
           removeSettlementAdjustmentOrders(createdAt);
           void refreshDailySettlementsData();
@@ -7244,7 +7240,11 @@ export function useAppController() {
           .filter((job) => !postedAdjustmentJobIds.has(job.id))
           .forEach((job) => enqueueJob(job));
         if (!postedSettlement) {
-          enqueueJob(syncJob);
+          enqueueJob(
+            error instanceof ApiError && isClientIdentifierConflict(error.status, error.bodyText)
+              ? { ...syncJob, retries: MAX_SYNC_JOB_RETRIES, permanentFailure: true }
+              : syncJob,
+          );
         }
 
         if (error instanceof ApiError && error.status === 401) {

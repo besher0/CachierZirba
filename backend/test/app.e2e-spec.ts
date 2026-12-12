@@ -364,7 +364,14 @@ describe('Zirba API (e2e)', () => {
     );
   });
 
+  afterEach(() => jest.useRealTimers());
+
   it('keeps inventory current-state transactional, idempotent, isolated, and snapshot-based', async () => {
+    // Freeze only the clock; HTTP, DB and promise scheduling still use real timers.
+    jest.useFakeTimers({
+      now: new Date('2026-08-27T20:30:00.000Z'),
+      doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
     await request(app.getHttpServer())
       .post('/api/products')
       .set('Authorization', `Bearer ${adminToken}`)
