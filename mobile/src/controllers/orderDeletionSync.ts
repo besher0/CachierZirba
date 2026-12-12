@@ -65,20 +65,20 @@ export function createOrderReceiptStore(storage: {
   setItem(key: string, value: string): Promise<void>;
 }) {
   const prefix = "zirba.order.receipt.v1:";
-  const memory = new Map<string, OrderEvidence>();
+  const memory = new Map<string, OrderEvidence | undefined>();
   let writes = Promise.resolve();
   const storageKey = (order: OrderIdentity) => prefix + encodeURIComponent(orderKey(order));
 
   async function get(order: OrderIdentity): Promise<OrderEvidence | undefined> {
     const key = orderKey(order);
     const current = memory.get(key);
-    if (current) return current;
+    if (memory.has(key)) return current;
     const value = await storage.getItem(storageKey(order));
     if (value !== null && value !== "accepted" && value !== "missing") {
       throw new Error("Invalid local order receipt");
     }
     const latest = memory.get(key) ?? value ?? undefined;
-    if (latest) memory.set(key, latest);
+    memory.set(key, latest);
     return latest;
   }
 

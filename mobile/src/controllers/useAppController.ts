@@ -58,6 +58,7 @@ import {
   fetchInventoryStock,
   fetchMe,
   fetchOrders,
+  reconcileOrders,
   fetchProducts,
   fetchPurchases,
   fetchStoreProductSales,
@@ -152,6 +153,17 @@ import {
 import { buildSettlementAdjustmentOrders } from "./settlementController";
 import { getSyncInvalidationPlan } from "./syncQueueInvalidation";
 import { recoverPendingCreateJobs } from "./syncQueueRecovery";
+import {
+  confirmedMissing,
+  createOrderReceiptStore,
+  knownOrderIds,
+  orderJobIdentity,
+  orderKey,
+  ORDER_CHECK_BATCH,
+  removeAcknowledgedOrderJobs,
+  removeConfirmedOrders,
+  type OrderIdentity,
+} from "./orderDeletionSync";
 import {
   getRunnableSyncJobs,
   getSyncEntity,
@@ -585,6 +597,13 @@ export function useAppController() {
     ApiProductSalesSummaryRow[]
   >([]);
   const [remoteOrders, setRemoteOrders] = useState<ApiOrder[]>([]);
+  const [orderReceipts] = useState(() => createOrderReceiptStore(AsyncStorage));
+  const [deletedOrderKeys, setDeletedOrderKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const deletedOrderKeysRef = useRef<ReadonlySet<string>>(new Set());
+  const orderReconcileInFlightRef = useRef(new Set<string>());
+  const orderSnapshotRef = useRef({
+    orders, remoteOrders, token: "", storeId: "", online: false, ready: false,
+  });
   const [remoteSettlements, setRemoteSettlements] = useState<
     ApiDailySettlement[]
   >([]);
@@ -765,6 +784,10 @@ export function useAppController() {
   const canManageInventory = isCashier || isAdmin;
   const canManageExpenses = isCashier || isAdmin;
   const assignedStoreId = session?.user.storeId ?? null;
+  orderSnapshotRef.current = {
+    orders, remoteOrders, token: authToken, storeId: selectedStoreId,
+    online: isOnline, ready: !isBootstrapping,
+  };
 
   useEffect(() => {
     tapPlayer.volume = 0.48;
@@ -1072,9 +1095,10 @@ export function useAppController() {
       reportOrders.filter(
         (order) =>
           order.storeId === selectedStoreId &&
+          !deletedOrderKeys.has(orderKey(order)) &&
           (!isOnline || order.synced !== true),
       ),
-    [isOnline, reportOrders, selectedStoreId],
+    [deletedOrderKeys, isOnline, reportOrders, selectedStoreId],
   );
 
   const selectedStoreSettlements = useMemo(
@@ -1290,7 +1314,7 @@ export function useAppController() {
     const rows = new Map<string, OrderHistoryRow>();
 
     remoteOrders
-      .filter((item) => item.storeId === selectedStoreId)
+      .filter((item) => item.storeId === selectedStoreId && !deletedOrderKeys.has(orderKey(item)))
       .forEach((item) => rows.set(item.clientOrderId, mapApiOrderToRow(item)));
 
     selectedStoreOrders.forEach((item) => {
@@ -1302,7 +1326,7 @@ export function useAppController() {
     return Array.from(rows.values()).sort((a, b) =>
       b.orderedAt.localeCompare(a.orderedAt),
     );
-  }, [remoteOrders, selectedStoreId, selectedStoreOrders]);
+  }, [deletedOrderKeys, remoteOrders, selectedStoreId, selectedStoreOrders]);
 
   const mergedOrderRows = useMemo(
     () => allMergedOrderRows,
@@ -3434,7 +3458,7 @@ export function useAppController() {
     setOrders((previous) => {
       let changed = false;
       const next = previous.map((order) => {
-        if (!referenceIds.has(order.clientOrderId) || order.synced) {
+        if (!referenceIds.has(orderKey(order)) || order.synced) {
           return order;
         }
 
@@ -3488,14 +3512,112 @@ export function useAppController() {
     isBuildingOrderRef.current = false;
   }, []);
 
-  const markOrderSynced = useCallback((referenceId: string) => {
-    if (activeScreenRef.current === "pos") {
-      pendingOrderSyncMarkIdsRef.current.add(referenceId);
-      return;
-    }
-
-    applyOrderSyncMarks(new Set([referenceId]));
+  const markOrderSynced = useCallback((identity: OrderIdentity) => {
+    // Do not defer the acknowledgement until the cashier leaves POS.
+    applyOrderSyncMarks(new Set([orderKey(identity)]));
   }, [applyOrderSyncMarks]);
+
+  const applyConfirmedOrderDeletion = useCallback((identities: OrderIdentity[]) => {
+    if (identities.length === 0) return;
+    const missing = new Set(identities.map(orderKey));
+    const allMissing = new Set([...deletedOrderKeysRef.current, ...missing]);
+    if (allMissing.size !== deletedOrderKeysRef.current.size) {
+      deletedOrderKeysRef.current = allMissing;
+      setDeletedOrderKeys(allMissing);
+    }
+    setOrders((previous) => {
+      const next = removeConfirmedOrders(previous, missing);
+      if (next !== previous) persistOrders(next);
+      return next;
+    });
+    reportOrdersSyncVersionRef.current++;
+    setReportOrders((previous) => removeConfirmedOrders(previous, missing));
+    setRemoteOrders((previous) => removeConfirmedOrders(previous, missing));
+    setQueue((previous) => {
+      const next = removeAcknowledgedOrderJobs(previous, missing);
+      if (next !== previous) persistSyncQueue(next);
+      return next;
+    });
+    const activeStore = orderSnapshotRef.current.storeId;
+    setSelectedOrderInvoice((previous) =>
+      previous && missing.has(orderKey({ storeId: activeStore, clientOrderId: previous.clientOrderId }))
+        ? null : previous,
+    );
+    // Historical settlement totals stay unchanged; close any stale open detail.
+    setSelectedSettlementDetail(null);
+    const affectedStores = new Set(identities.map((identity) => identity.storeId));
+    const timestamps = { ...refreshTimestampsRef.current };
+    for (const key of Object.keys(timestamps)) {
+      if (key.startsWith("dashboard:") || [...affectedStores].some((storeId) =>
+        key === `orders:${storeId}` || key === `settlement:${storeId}` ||
+        key.startsWith(`product-sales:${storeId}:`))) {
+        delete timestamps[key];
+      }
+    }
+    refreshTimestampsRef.current = timestamps;
+    void saveObject(STORAGE_KEYS.refreshTimestamps, timestamps);
+  }, [persistOrders, persistSyncQueue]);
+
+  const reconcileKnownOrderCache = useCallback(async (token: string, storeId: string) => {
+    const initial = orderSnapshotRef.current;
+    if (!initial.ready || !initial.online || initial.token !== token ||
+        initial.storeId !== storeId || !storeId) return false;
+    const requestKey = JSON.stringify([token, storeId]);
+    if (orderReconcileInFlightRef.current.has(requestKey)) return false;
+    orderReconcileInFlightRef.current.add(requestKey);
+    let changed = false;
+    try {
+      // Only orders previously acknowledged by the server are deletion candidates.
+      const ids = knownOrderIds(storeId, initial.orders, initial.remoteOrders)
+        .filter((clientOrderId) => !deletedOrderKeysRef.current.has(orderKey({ storeId, clientOrderId })));
+      for (let offset = 0; offset < ids.length; offset += ORDER_CHECK_BATCH) {
+        const batch = ids.slice(offset, offset + ORDER_CHECK_BATCH);
+        const response = await reconcileOrders(token, storeId, batch);
+        const current = orderSnapshotRef.current;
+        if (current.token !== token || current.storeId !== storeId || !current.online) break;
+        const missing = confirmedMissing(storeId, batch, response)
+          .map((clientOrderId) => ({ storeId, clientOrderId }));
+        // Durable evidence is saved before removing cache or pending replay jobs.
+        for (const identity of missing) await orderReceipts.record(identity, "missing");
+        if (missing.length) {
+          applyConfirmedOrderDeletion(missing);
+          changed = true;
+        }
+      }
+      return changed;
+    } catch {
+      // Network, authorization, old server and malformed responses are not deletions.
+      return changed;
+    } finally {
+      orderReconcileInFlightRef.current.delete(requestKey);
+    }
+  }, [applyConfirmedOrderDeletion, orderReceipts]);
+
+  const submitOrderWithReceipt = useCallback(async (token: string, payload: CreateOrderPayload) => {
+    const key = orderKey(payload);
+    const snapshot = orderSnapshotRef.current;
+    if (snapshot.token !== token) throw new ApiError(401, "Session changed.");
+    const receipt = await orderReceipts.get(payload);
+    if (receipt === "missing" || deletedOrderKeysRef.current.has(key)) {
+      await orderReceipts.record(payload, "missing");
+      applyConfirmedOrderDeletion([payload]);
+      return undefined;
+    }
+    const alreadyAccepted = receipt === "accepted" ||
+      snapshot.orders.some((row) => row.synced === true && orderKey(row) === key) ||
+      snapshot.remoteOrders.some((row) => orderKey(row) === key);
+    if (alreadyAccepted) {
+      await orderReceipts.record(payload, "accepted");
+      markOrderSynced(payload);
+      return undefined;
+    }
+    // A genuinely new offline order must still be sent even when absent from the server.
+    const order = await postOrder(token, payload);
+    if (orderKey(order) !== key) throw new Error("Order acknowledgement does not match request");
+    await orderReceipts.record(payload, "accepted");
+    markOrderSynced(payload);
+    return order;
+  }, [applyConfirmedOrderDeletion, markOrderSynced, orderReceipts]);
 
   const markSettlementSynced = useCallback((referenceId: string) => {
     setDailySettlements((previous) => {
@@ -3935,13 +4057,16 @@ export function useAppController() {
         storeId: selectedStoreId,
         limit: ORDER_REFRESH_LIMIT,
       });
-      setRemoteOrders(data);
+      await reconcileKnownOrderCache(authToken, selectedStoreId);
+      const current = orderSnapshotRef.current;
+      if (current.token !== authToken || current.storeId !== selectedStoreId) return false;
+      setRemoteOrders(removeConfirmedOrders(data, deletedOrderKeysRef.current));
       return true;
     } catch (error: unknown) {
       handleApiFailure(error, "تعذر تحديث سجل الطلبات من السيرفر.");
       return false;
     }
-  }, [authToken, handleApiFailure, isOnline, selectedStoreId]);
+  }, [authToken, handleApiFailure, isOnline, selectedStoreId, reconcileKnownOrderCache]);
 
   const refreshSettlementOrdersData = useCallback(async () => {
     if (!authToken || !selectedStoreId || !isOnline) {
@@ -4983,6 +5108,28 @@ export function useAppController() {
     refreshActiveScreenDataRef.current = refreshActiveScreenData;
   }, [refreshActiveScreenData]);
 
+  useEffect(() => {
+    if (isBootstrapping || !authToken || !selectedStoreId || !isOnline) return;
+    let cancelled = false;
+    const check = async () => {
+      if (AppState.currentState !== "active" || cancelled) return;
+      const changed = await reconcileKnownOrderCache(authToken, selectedStoreId);
+      if (!cancelled && changed) {
+        void refreshActiveScreenDataRef.current({ force: true, showIndicator: false });
+      }
+    };
+    void check();
+    const interval = setInterval(() => { void check(); }, 60000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void check();
+    });
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, [activeScreen, authToken, isBootstrapping, isOnline, selectedStoreId, reconcileKnownOrderCache]);
+
   const applyAdminDateSelection = useCallback(
     (target: "from" | "to", selectedDate: Date) => {
       const isoDate = toIsoDateOnly(selectedDate);
@@ -5321,9 +5468,8 @@ export function useAppController() {
         let handled = true;
 
         if (entity === "ORDER") {
-          const order = await postOrder(authToken, job.payload as CreateOrderPayload);
-          upsertRemoteOrder(order);
-          markOrderSynced(job.referenceId);
+          const order = await submitOrderWithReceipt(authToken, job.payload as CreateOrderPayload);
+          if (order) upsertRemoteOrder(order);
         } else if (entity === "DAILY_SETTLEMENT") {
           const settlementPayload =
             job.payload as Partial<CreateDailySettlementPayload>;
@@ -5666,7 +5812,7 @@ export function useAppController() {
     markInventoryDestructionSynced,
     upsertRemoteInventoryAdjustment,
     upsertRemoteInventoryDestruction,
-    markOrderSynced,
+    submitOrderWithReceipt,
     markProductSynced,
     markPurchaseSynced,
     markSettlementSynced,
@@ -5817,8 +5963,42 @@ export function useAppController() {
           .map(correctCachedPurchaseDate)
           .filter((item) => item.synced !== true);
         const correctedQueue = cachedQueue.map(correctPurchaseSyncJobDate);
+        const accepted = new Set<string>();
+        const missing = new Set<string>();
+        const identities = new Map<string, OrderIdentity>();
+        for (const order of cachedOrders) {
+          identities.set(orderKey(order), order);
+          if (order.synced === true) accepted.add(orderKey(order));
+        }
+        for (const job of correctedQueue) {
+          const identity = orderJobIdentity(job);
+          if (identity) identities.set(orderKey(identity), identity);
+        }
+        const entries = [...identities.entries()];
+        for (let offset = 0; offset < entries.length; offset += 100) {
+          await Promise.all(entries.slice(offset, offset + 100).map(async ([key, identity]) => {
+            try {
+              const evidence = await orderReceipts.get(identity);
+              if (evidence) accepted.add(key);
+              if (evidence === "missing") missing.add(key);
+            } catch {
+              // Preserve local data on read failure. The write guard retries the receipt read.
+            }
+          }));
+        }
+        if (!mounted) return;
+        deletedOrderKeysRef.current = missing;
+        setDeletedOrderKeys(missing);
+        const recoveredOrders = removeConfirmedOrders(cachedOrders, missing)
+          .map((order) => accepted.has(orderKey(order)) && order.synced !== true
+            ? { ...order, synced: true } : order);
+        if (recoveredOrders.length !== cachedOrders.length ||
+            recoveredOrders.some((order, index) => order !== cachedOrders[index])) {
+          await saveArray(STORAGE_KEYS.orders, recoveredOrders);
+        }
         const recoveredQueue = recoverPendingCreateJobs(
-          correctedQueue, cachedOrders, cachedSettlements, makeId,
+          removeAcknowledgedOrderJobs(correctedQueue, accepted),
+          recoveredOrders, cachedSettlements, makeId,
         );
         if (
           correctedPurchases.length !== cachedPurchases.length ||
@@ -5849,7 +6029,7 @@ export function useAppController() {
         const initialProducts =
           cachedProducts.length > 0
             ? cachedProducts.map((item) => toLocalProduct(item))
-            : buildProductsFromHistory(correctedPurchases, cachedOrders).map(
+            : buildProductsFromHistory(correctedPurchases, recoveredOrders).map(
                 (item) => toLocalProduct(item),
               );
         const initialExpenseCategories = mergeExpenseCategoryOptions([
@@ -5863,8 +6043,8 @@ export function useAppController() {
 
         setSession(cachedSession);
         setStores(effectiveStores);
-        setOrders(cachedOrders);
-        setReportOrders(cachedOrders);
+        setOrders(recoveredOrders);
+        setReportOrders(recoveredOrders);
         setDailySettlements(cachedSettlements);
         setExpenses(cachedExpenses);
         setExpenseCategoryOptions(initialExpenseCategories);
@@ -7132,9 +7312,8 @@ export function useAppController() {
         markSettlementSynced(clientClosureId);
 
         for (const job of adjustmentJobs) {
-          await postOrder(authToken, job.payload as CreateOrderPayload);
+          await submitOrderWithReceipt(authToken, job.payload as CreateOrderPayload);
           postedAdjustmentJobIds.add(job.id);
-          markOrderSynced(job.referenceId);
         }
 
         setStatusMessage(
