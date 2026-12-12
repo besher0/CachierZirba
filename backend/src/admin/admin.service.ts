@@ -114,7 +114,8 @@ export interface ProductSalesSummaryResponse {
   netAmount: number;
 }
 
-const DASHBOARD_CACHE_TTL_MS = 120000;
+const DASHBOARD_CACHE_TTL_MS = 30000;
+const DASHBOARD_CACHE_MAX_ENTRIES = 128;
 
 @Injectable()
 export class AdminService {
@@ -238,6 +239,17 @@ export class AdminService {
       stores: storeSummaries,
     };
 
+    // Date filters are user-controlled. Bound the cache and remove expired entries.
+    const now = Date.now();
+    for (const [key, entry] of this.dashboardCache) {
+      if (entry.expiresAt <= now) this.dashboardCache.delete(key);
+    }
+    this.dashboardCache.delete(cacheKey);
+    while (this.dashboardCache.size >= DASHBOARD_CACHE_MAX_ENTRIES) {
+      const oldest = this.dashboardCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.dashboardCache.delete(oldest);
+    }
     this.dashboardCache.set(cacheKey, {
       expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS,
       response: this.cloneDashboardResponse(response),

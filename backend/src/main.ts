@@ -6,6 +6,15 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
+  const express = app.getHttpAdapter().getInstance();
+  express.disable('x-powered-by');
+  app.use((_request: import('express').Request, response: import('express').Response, next: import('express').NextFunction) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   // Trust forwarded IPs only when the operator explicitly configures a trusted proxy.
   const proxyHops = process.env.TRUST_PROXY_HOPS;
   if (proxyHops !== undefined) {

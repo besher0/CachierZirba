@@ -7,6 +7,12 @@ export class AppController {
   constructor(private readonly appService: AppService) {}
 
   @Public()
+  @Get('ready')
+  getReadiness(): Promise<{ service: string; status: string }> {
+    return this.appService.getReadiness();
+  }
+
+  @Public()
   @Get('health')
   getHealth(): { service: string; status: string } {
     return this.appService.getHealth();
