@@ -280,20 +280,21 @@ export class InventoryBalancesService {
   ): Promise<ProductQuantityDelta[]> {
     const productIds = await this.resolveProductClientIds(
       manager,
-      order.items.map((item) => item.productName),
+      order.items.filter((item) => !item.productClientId).map((item) => item.productName),
     );
     const byProduct = new Map<string, number>();
     const direction = order.status === OrderStatus.REFUNDED ? 1 : -1;
     const latestAdjustments = await this.getLatestAdjustments(
       manager,
       order.storeId,
-      Array.from(productIds.values()),
+      order.items.flatMap((item) => {
+        const id = this.resolveOrderItemId(item, productIds);
+        return id ? [id] : [];
+      }),
     );
 
     order.items.forEach((item: OrderItem) => {
-      const productClientId = productIds.get(
-        this.normalizeProductKey(item.productName),
-      );
+      const productClientId = this.resolveOrderItemId(item, productIds);
       if (!productClientId) {
         return;
       }
@@ -337,6 +338,7 @@ export class InventoryBalancesService {
     }
 
     const products = await manager.find(Product, {
+      select: { clientProductId: true, name: true },
       order: { name: 'ASC', createdAt: 'ASC' },
     });
     const result = new Map<string, string>();
@@ -772,9 +774,7 @@ export class InventoryBalancesService {
   ): void {
     orders.forEach((order) => {
       order.items.forEach((item) => {
-        const productClientId = productsByName.get(
-          this.normalizeProductKey(item.productName),
-        );
+        const productClientId = this.resolveOrderItemId(item, productsByName);
         if (
           !productClientId ||
           !this.isAfterMovementBoundary(
@@ -831,6 +831,12 @@ export class InventoryBalancesService {
     balances.forEach((quantity, productClientId) => {
       balances.set(productClientId, this.roundQuantity(quantity));
     });
+  }
+
+  private resolveOrderItemId(item: OrderItem, legacyIds: Map<string, string>): string | undefined {
+    // An explicit ID is the original movement identity, even after catalog rename/deletion.
+    // Never redirect it to a different product merely because the display name matches.
+    return item.productClientId || legacyIds.get(this.normalizeProductKey(item.productName));
   }
 
   private normalizeProductKey(value: string): string {

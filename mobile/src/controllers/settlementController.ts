@@ -63,6 +63,7 @@ export function buildSettlementAdjustmentOrders({
       note: `\u062a\u0633\u0648\u064a\u0629 \u062c\u0631\u062f \u062a\u0644\u0642\u0627\u0626\u064a\u0629 (${row.diffQty > 0 ? "\u0625\u0631\u062c\u0627\u0639" : "\u0628\u064a\u0639"})`,
       items: [
         {
+          productClientId: product.clientProductId,
           productName: product.name,
           quantity,
           unitPrice: product.price,

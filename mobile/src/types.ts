@@ -70,6 +70,8 @@ export interface ApiProduct extends CreateProductPayload {
 }
 
 export interface OrderItem {
+  /** Stable catalog reference; absent on legacy/manual lines. */
+  productClientId?: string;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -618,6 +620,7 @@ export interface DashboardResponse {
 }
 
 export interface CartItem extends ProductTemplate {
+  clientProductId?: string;
   quantity: number;
   lineTotal?: number;
 }

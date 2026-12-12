@@ -244,6 +244,24 @@ describe('InventoryBalancesService', () => {
     expect(balance.quantity).toBe(5);
   });
 
+  it('uses stable order product IDs for duplicate names, renames, refunds and history reconciliation', async () => {
+    await saveProduct('stable-a', 'Same name');
+    await saveProduct('stable-b', 'Same name');
+    await saveBalance('stable-a', 0);
+    await saveBalance('stable-b', 0);
+    const occurred = new Date('2026-08-01T11:00:00.000Z');
+    const sale = { storeId, status: OrderStatus.COMPLETED, orderedAt: occurred, items: [{ productClientId: 'stable-a', productName: 'Same name', quantity: 2, unitPrice: 10, lineTotal: 20 }] };
+    await dataSource.transaction(manager => service.applyOrderDelta(manager, sale));
+    await saveOrder({ clientOrderId: 'stable-sale', productName: 'Same name', productClientId: 'stable-a', quantity: 2, status: OrderStatus.COMPLETED, orderedAt: occurred });
+    await dataSource.getRepository(Product).update({ clientProductId: 'stable-a' }, { name: 'Renamed' });
+    const refund = { ...sale, status: OrderStatus.REFUNDED, items: [{ ...sale.items[0], quantity: 1, lineTotal: 10 }] };
+    await dataSource.transaction(manager => service.applyOrderDelta(manager, refund));
+    await saveOrder({ clientOrderId: 'stable-refund', productName: 'Same name', productClientId: 'stable-a', quantity: 1, status: OrderStatus.REFUNDED, orderedAt: occurred });
+    expect((await service.findBalancesByStore(storeId)).find(row => row.productClientId === 'stable-a')?.quantity).toBe(-1);
+    expect((await service.findBalancesByStore(storeId)).find(row => row.productClientId === 'stable-b')?.quantity).toBe(0);
+    await expect(service.reconcileStore(storeId)).resolves.toEqual([]);
+  });
+
   async function saveProduct(
     clientProductId: string,
     name: string,
@@ -286,6 +304,7 @@ describe('InventoryBalancesService', () => {
   async function saveOrder(options: {
     clientOrderId: string;
     productName: string;
+    productClientId?: string;
     quantity: number;
     status: OrderStatus;
     orderedAt: Date;
@@ -302,6 +321,7 @@ describe('InventoryBalancesService', () => {
       total: options.quantity * 10,
       items: [
         {
+          ...(options.productClientId ? { productClientId: options.productClientId } : {}),
           productName: options.productName,
           quantity: options.quantity,
           unitPrice: 10,
