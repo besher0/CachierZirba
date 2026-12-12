@@ -137,7 +137,7 @@ export function SettlementScreen() {
             </Pressable>
           </View>
           <View style={styles.settlementStatsGrid}>
-            {[
+            {([
               ["مبيعات الدورة", settlementSalesTotalWithAudit, false],
               ["مرتجعات الدورة", settlementRefundTotalWithAudit, false],
               ["صافي الدورة", settlementNetSalesWithAudit, false],
@@ -145,7 +145,7 @@ export function SettlementScreen() {
               ["مصاريف الدورة", todayExpensesTotal, false],
               ["سحوبات الموظفين", todayEmployeeWithdrawalsTotal, false],
               ["المبلغ المفروض متبقي", settlementExpectedRevenueAmount, true],
-            ].map(([label, value, highlighted]) => (
+            ] as const).map(([label, value, highlighted]) => (
               <View
                 key={label}
                 style={

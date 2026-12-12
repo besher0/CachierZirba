@@ -630,7 +630,7 @@ export function PurchasesScreen() {
                 placeholderTextColor="#d7b3c4"
               />
               <View style={styles.categoryRow}>
-                {["PIECE", "KG"].map((unit) => (
+                {(["PIECE", "KG"] as const).map((unit) => (
                   <Pressable
                     key={unit}
                     style={[
