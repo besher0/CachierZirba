@@ -14,7 +14,7 @@ if(!sf)throw Error('Missing source file');
 const fn=sf.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='useAppController');
 if(!fn?.body)throw Error('Missing main hook');
 const stmts=[...fn.body.statements];
-const originalImports=[...sf.statements.filter(ts.isImportDeclaration).map(n=>n.getText(sf)), 'import type { AppStateStatus } from "react-native";', 'import type { OrderEvidence } from "./orderDeletionSync";'];
+const originalImports=[...sf.statements.filter(ts.isImportDeclaration).map(n=>n.getText(sf)), 'import type { AppStateStatus } from "react-native";', 'import type { OrderEvidence } from "./orderDeletionSync";', 'import type { NavItem, MobileNavItem } from "../support/appSupport";'];
 function bindingNames(n,out=[]){if(ts.isIdentifier(n))out.push(n);else if(ts.isObjectBindingPattern(n)||ts.isArrayBindingPattern(n))for(const e of n.elements)if(ts.isBindingElement(e))bindingNames(e.name,out);return out;}
 function declNames(stmt){if(ts.isVariableStatement(stmt))return stmt.declarationList.declarations.flatMap(d=>bindingNames(d.name));if((ts.isFunctionDeclaration(stmt)||ts.isClassDeclaration(stmt)||ts.isInterfaceDeclaration(stmt)||ts.isTypeAliasDeclaration(stmt))&&stmt.name)return [stmt.name];return [];}
 function idSet(body){const f=ts.createSourceFile('content.ts',body,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);const names=new Set();function visit(n){if(ts.isIdentifier(n))names.add(n.text);ts.forEachChild(n,visit);}visit(f);return names;}
@@ -29,7 +29,10 @@ const vars=new Map();const byStmt=new Map();
 stmts.forEach((stmt,i)=>{for(const n of declNames(stmt)){const sym=checker.getSymbolAtLocation(n);if(sym)vars.set(sym,{name:n.text,node:n,index:i});byStmt.set(n.text,i);}});
 function refs(nodes){const set=new Set();function visit(n){if(ts.isIdentifier(n)){let s=ts.isShorthandPropertyAssignment(n.parent)&&n.parent.name===n?checker.getShorthandAssignmentValueSymbol(n.parent):checker.getSymbolAtLocation(n);if(vars.has(s))set.add(s);}ts.forEachChild(n,visit);}for(const n of nodes)visit(n);return set;}
 const specs=[
-['useSessionLifecycle','loginUser','syncQueueTrigger']
+['useOrderReconciliation','applyOrderSyncMarks','markSettlementSynced'],
+['useSessionLifecycle','loginUser','syncQueueTrigger'],
+['useSyncLifecycle','syncQueueTrigger','pushPadToken'],
+['useTawasiPadAction','addTawasiSupplyFromPad','handlePosProductDragEnd']
 ];
 const relativeType=t=>t.replace(/import\("([^"]+)"\)/g,(m,p)=>{if(p.startsWith(process.cwd()+'/src/')){let rel=path.relative(dir,p).replace(/\\/g,'/');return 'import("'+(rel.startsWith('.')?rel:'./'+rel)+'")';}return m;});
 function typeText(v){return relativeType(checker.typeToString(checker.getTypeAtLocation(v.node),v.node,ts.TypeFormatFlags.NoTruncation|ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope));}
@@ -83,7 +86,7 @@ for(let round=0;round<8;round++){
  active=active.filter(g=>!bad.has(g));
  if(round===7)throw Error('Candidate failed to converge');
 }
-const errors=diagnostics();if(errors.length)throw Error('Final diagnostics '+errors.length);
+const errors=diagnostics();if(errors.length)throw Error('Final diagnostics '+errors.length);if(!active.some(g=>g.name==='useSessionLifecycle'))throw Error('Session lifecycle was not extracted');
 const files=[main,sharedPath,...active.map(g=>g.file)];
 console.log('EXTRACTION_RESULT '+JSON.stringify({before:original.split('\n').length,after:fs.readFileSync(main,'utf8').split('\n').length,groups:active.map(g=>({name:g.name,lines:g.lines})),files:files.map(f=>path.relative(process.cwd(),f))}));
 for(const f of files){const content=fs.readFileSync(f,'utf8'),rel=path.relative(process.cwd(),f),chunks=content.match(/[\s\S]{1,4000}/gu)||[];for(let i=0;i<chunks.length;i++)console.log('EXTRACT_CHUNK '+JSON.stringify({file:rel,index:i,total:chunks.length,length:content.length,data:chunks[i]}));}
