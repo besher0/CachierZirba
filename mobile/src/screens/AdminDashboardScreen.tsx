@@ -274,7 +274,7 @@ export function AdminDashboardScreen() {
                                   {formatMoney(withdrawal.amount)}
                                 </Text>
                                 <Text style={styles.orderRowMeta}>
-                                  {toShortDate(withdrawal.withdrawnAt)}
+                                  {withdrawal.withdrawnAt ? toShortDate(withdrawal.withdrawnAt) : "-"}
                                 </Text>
                               </View>
                               <Text style={styles.orderRowMeta}>

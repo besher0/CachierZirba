@@ -1,6 +1,6 @@
 import type { PosProductGridItem } from "../support/appSupport";
 import { useContext, useEffect, useState } from "react";
-import { DeviceEventEmitter, Platform } from "react-native";
+import { DeviceEventEmitter, Platform, StyleSheet } from "react-native";
 import { TapSoundContext } from "../components/TapPressable";
 import { useAppScreenContext } from "./AppScreenContext";
 import { StoreSwitcher } from "./StoreSwitcher";
@@ -358,7 +358,7 @@ export function PosScreen() {
                                 handlePosProductDragEnd({ data: normalized });
                               }}
                               itemHeight={posProductItemHeight}
-                              style={[
+                              style={StyleSheet.flatten([
                                 styles.posProductsGrid,
                                 {
                                   minHeight:
@@ -366,7 +366,7 @@ export function PosScreen() {
                                       posProducts.length / posProductColumns,
                                     ) * posProductItemHeight,
                                 },
-                              ]}
+                              ])}
                               delayLongPress={140}
                             />
                           )}
