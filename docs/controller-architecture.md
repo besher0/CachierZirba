@@ -40,3 +40,7 @@ The session lifecycle, periodic sync lifecycle, order reconciliation and Tawasi 
 - useSessionLifecycle: 685 original lines
 - useSyncLifecycle: 51 original lines
 - useTawasiPadAction: 88 original lines
+
+## Architecture budget
+
+CI checks the root controller against a 1,700-line ceiling and domain hooks against a 1,000-line ceiling. These are reviewable budgets, not a reason to minify code or move unrelated responsibilities into one file. Prefer typed, cohesive domain hooks. Keep the public screen context compatible and preserve hook execution order.
