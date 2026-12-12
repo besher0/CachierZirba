@@ -31,3 +31,12 @@ Before: 9357 lines. After: 2575 lines. Extracted 25 hooks plus controllerShared.
 - useExportActions: 91 original lines
 
 The validation branch ran TypeScript, all existing mobile regression scripts and Expo web export against these exact extracted sources. The session lifecycle block was not extracted because two inferred types required explicit import work; it remains in the main hook rather than accepting an unverified transformation. Native runtime smoke testing still required. Keep domain boundaries explicit; avoid introducing a global mutable controller context or any-typed dependency bag.
+
+## Second extraction
+
+The session lifecycle, periodic sync lifecycle, order reconciliation and Tawasi keypad action have now been extracted after resolving type imports. The main hook is 1639 lines (down from 9,357 before the two extraction passes). Validation: TypeScript, mobile regression scripts and Expo web export all passed on the isolated validation branch. Native device testing remains necessary.
+
+- useOrderReconciliation: 165 original lines
+- useSessionLifecycle: 685 original lines
+- useSyncLifecycle: 51 original lines
+- useTawasiPadAction: 88 original lines
