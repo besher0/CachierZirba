@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { StatusBar } from "expo-status-bar";
 import { Text, TextInput, View } from "react-native";
 
@@ -61,11 +60,8 @@ export function LoginScreen() {
           </Pressable>
     
           <View style={styles.loginDemoBox}>
-            <Text style={styles.loginDemoTitle}>حسابات تجريبية</Text>
-            <Text style={styles.loginDemoText}>مها / abcd</Text>
-            <Text style={styles.loginDemoText}>محافظة / 0000</Text>
-            <Text style={styles.loginDemoText}>فرقان / 1111</Text>
-            <Text style={styles.loginDemoText}>اندلس / 5555</Text>
+            <Text style={styles.loginDemoTitle}>بيانات الدخول</Text>
+            <Text style={styles.loginDemoText}>استخدم بيانات الحساب المخصصة لك من الإدارة.</Text>
           </View>
     
           <Text style={styles.loginStatus}>{statusMessage}</Text>

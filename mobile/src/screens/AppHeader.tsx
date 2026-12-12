@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { Text, View } from "react-native";
 
 import { styles } from "../views/appStyles";
@@ -21,6 +20,7 @@ export function AppHeader() {
     setActiveScreen,
     toggleMobileNav,
   } = useAppShellContext();
+  if (!session) return null;
   const recentOrderLabels = ["آخر طلب", "الطلب السابق"];
   const showRecentSales =
     activeScreen === "pos" && lastTwoCompletedSalesOrders.length > 0;

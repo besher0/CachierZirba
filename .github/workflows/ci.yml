@@ -43,6 +43,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: node scripts/check-controller-size.cjs
       - run: node scripts/test-controller-contract.cjs
+      - run: node scripts/test-report-filters.cjs
       - run: node scripts/test-sync-invalidation.js
       - run: node scripts/test-order-deletion-sync.js
       - run: node scripts/test-purchase-invoice-html.js

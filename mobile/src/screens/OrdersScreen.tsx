@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { FlatList } from "react-native";
 
 import { useAppScreenContext } from "./AppScreenContext";
@@ -12,16 +11,11 @@ export function OrdersScreen() {
     isRefreshingActiveScreen,
     mergedOrderRows,
     refreshActiveScreenData,
-    section,
-    sectionHeaderInline,
-    sectionTitle,
     setSelectedOrderInvoice,
-    smallRefreshButton,
-    smallRefreshText,
     styles,
     toOrderStatusLabel,
     toShortDate,
-  } = useAppScreenContext() as any;
+  } = useAppScreenContext();
 
   return (
     <FlatList

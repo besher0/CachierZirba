@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { ScrollView, Text, View } from "react-native";
 
 import { styles } from "../views/appStyles";

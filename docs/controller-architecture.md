@@ -69,3 +69,7 @@ The cycle-history filter remains in the root rather than accepting a failed type
 ## Public context contract
 
 The CI regression check compares the screen, shell and root return keys to the pre-decomposition contract. This is a structural compatibility guard, not a substitute for runtime device testing. Intentional changes to the public context require reviewing and updating the fixture. The guard checks explicit keys and their order; values and behavior are covered separately by TypeScript and existing regression tests.
+
+## Report filtering and typed screens
+
+Cycle history and expense filters now live in `useCycleHistoryFilters` and pure `reportFilters` with boundary/legacy tests. The screen and shell contexts derive from the controller return type rather than a string-keyed unknown record. Seven screen components are type-checked again. Other legacy screens still require gradual removal of `@ts-nocheck` and `as any`. The login demo panel no longer displays example passwords in the client. Existing account credentials and production data are not changed; rotate any credentials that were previously exposed through a separately approved procedure.

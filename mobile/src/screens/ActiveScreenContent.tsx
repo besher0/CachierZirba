@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useAppScreenContext } from "./AppScreenContext";
 import { AdminDashboardScreen } from "./AdminDashboardScreen";
 import { EmployeesScreen } from "./EmployeesScreen";

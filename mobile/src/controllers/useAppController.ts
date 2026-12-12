@@ -8,8 +8,8 @@ import { LocalOrder, SyncJob } from "../types";
 import { styles } from "../views/appStyles";
 import { createDeferredArrayWriter } from "./deferredArrayWriter";
 import { Pressable } from "../components/TapPressable";
-import { BRAND_CATEGORY, BRAND_FULL, BRAND_NAME, CLICK_SOUND_SOURCE, ExpenseRow, ICE_CREAM_CART_ITEM_ID, ICE_CREAM_CART_ITEM_NAME, MISC_CART_ITEM_ID, MISC_CART_ITEM_NAME, formatMoney, formatQuantity, normalizeIsoTimestamp, saveArray, toOrderStatusLabel, toPaymentMethodLabel, toShortDate } from "../support/appSupport";
-import { ADMIN_DASHBOARD_ALL_STORES, PAYROLL_WEEKDAY_OPTIONS, toBusinessDateFromTimestamp } from "./controllerShared";
+import { BRAND_CATEGORY, BRAND_FULL, BRAND_NAME, CLICK_SOUND_SOURCE, ExpenseRow, ICE_CREAM_CART_ITEM_ID, ICE_CREAM_CART_ITEM_NAME, MISC_CART_ITEM_ID, MISC_CART_ITEM_NAME, formatMoney, formatQuantity, saveArray, toOrderStatusLabel, toPaymentMethodLabel, toShortDate } from "../support/appSupport";
+import { ADMIN_DASHBOARD_ALL_STORES, PAYROLL_WEEKDAY_OPTIONS } from "./controllerShared";
 import { useNavigationController } from "./useNavigationController";
 import { useProductCatalogView } from "./useProductCatalogView";
 import { useSelectedStoreData } from "./useSelectedStoreData";
@@ -53,6 +53,7 @@ import { useAuthActions } from "./useAuthActions";
 import { useAdminCashboxActions } from "./useAdminCashboxActions";
 import { useSessionValidation } from "./useSessionValidation";
 import { useSettlementInputActions } from "./useSettlementInputActions";
+import { useCycleHistoryFilters } from "./useCycleHistoryFilters";
 
 export function useAppController() {
   const { width, height } = useWindowDimensions();
@@ -250,140 +251,14 @@ export function useAppController() {
     shouldComputePurchaseReports, shouldComputeExpenseReports, shouldComputeSettlementReports, 
   });
 
-  const isInCurrentSettlementCycle = useCallback(
-    (recordDate: string, occurredAt: string) => {
-      const normalizedOccurredAt = normalizeIsoTimestamp(occurredAt);
-
-      if (!settlementCycleStartIso) {
-        return normalizedOccurredAt
-          ? normalizedOccurredAt <= new Date().toISOString()
-          : recordDate <= todayDate;
-      }
-
-      return normalizedOccurredAt
-        ? normalizedOccurredAt > settlementCycleStartIso
-        : recordDate === todayDate;
-    },
-    [settlementCycleStartIso, todayDate],
-  );
-
-  const ordersInCurrentCycle = useMemo(
-    () => {
-      if (!shouldComputeSettlementReports) {
-        return [];
-      }
-
-      return allMergedOrderRows.filter((item) =>
-        isInCurrentSettlementCycle(
-          toBusinessDateFromTimestamp(item.orderedAt),
-          item.orderedAt,
-        ),
-      );
-    },
-    [
-      allMergedOrderRows,
-      isInCurrentSettlementCycle,
-      shouldComputeSettlementReports,
-    ],
-  );
-
-  const expensesInCurrentCycle = useMemo(
-    () => {
-      if (!shouldComputeSettlementReports) {
-        return [];
-      }
-
-      return mergedExpenseRows.filter((item) =>
-        item.cycleStartClosureId !== undefined
-          ? item.cycleStartClosureId === settlementCycleStartClosureId
-          : isInCurrentSettlementCycle(item.expenseDate, item.occurredAt),
-      );
-    },
-    [
-      isInCurrentSettlementCycle,
-      mergedExpenseRows,
-      settlementCycleStartClosureId,
-      shouldComputeSettlementReports,
-    ],
-  );
-
-  const purchasesInCurrentCycle = useMemo(
-    () => {
-      if (!shouldComputeSettlementReports) {
-        return [];
-      }
-
-      return mergedPurchaseRows.filter((item) =>
-        isInCurrentSettlementCycle(item.purchaseDate, item.occurredAt),
-      );
-    },
-    [
-      isInCurrentSettlementCycle,
-      mergedPurchaseRows,
-      shouldComputeSettlementReports,
-    ],
-  );
-
-  const withdrawalsInCurrentCycle = useMemo(
-    () => {
-      if (!shouldComputeSettlementReports) {
-        return [];
-      }
-
-      return selectedStoreWithdrawals.filter((item) =>
-        isInCurrentSettlementCycle(item.withdrawalDate, item.createdAt),
-      );
-    },
-    [
-      isInCurrentSettlementCycle,
-      selectedStoreWithdrawals,
-      shouldComputeSettlementReports,
-    ],
-  );
-
-  const filteredExpenseRows = useMemo(
-    () => {
-      if (heavyReportScreen !== "expenses") {
-        return [];
-      }
-
-      return mergedExpenseRows.filter((item) => {
-        if (
-          expenseFilterCategory !== "ALL" &&
-          item.category !== expenseFilterCategory
-        ) {
-          return false;
-        }
-
-        if (expenseFilterFrom && item.expenseDate < expenseFilterFrom) {
-          return false;
-        }
-
-        if (expenseFilterTo && item.expenseDate > expenseFilterTo) {
-          return false;
-        }
-
-        if (
-          expenseFilterText &&
-          !item.description
-            .toLowerCase()
-            .includes(expenseFilterText.toLowerCase())
-        ) {
-          return false;
-        }
-
-        return true;
-      });
-    },
-    [
-      expenseFilterCategory,
-      expenseFilterFrom,
-      expenseFilterText,
-      expenseFilterTo,
-      heavyReportScreen,
-      mergedExpenseRows,
-    ],
-  );
+  const {
+    isInCurrentSettlementCycle, ordersInCurrentCycle, expensesInCurrentCycle,
+    purchasesInCurrentCycle, withdrawalsInCurrentCycle, filteredExpenseRows,
+  } = useCycleHistoryFilters({
+    settlementCycleStartIso, todayDate, settlementCycleStartClosureId, shouldComputeSettlementReports,
+    allMergedOrderRows, mergedExpenseRows, mergedPurchaseRows, selectedStoreWithdrawals,
+    heavyReportScreen, expenseFilterCategory, expenseFilterFrom, expenseFilterTo, expenseFilterText,
+  });
 
   const {
     filteredPurchaseRows, purchaseHistorySummaryRows, purchaseInvoiceRows, purchaseInvoicePaymentRows, 

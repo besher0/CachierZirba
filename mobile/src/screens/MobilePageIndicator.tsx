@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { Text, View } from "react-native";
 
 import { styles } from "../views/appStyles";
