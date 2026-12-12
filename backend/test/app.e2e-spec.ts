@@ -9,6 +9,7 @@ import { AppModule } from '../src/app.module';
 import { InventoryBalance } from '../src/inventory-balances/entities/inventory-balance.entity';
 import { InventoryBalancesService } from '../src/inventory-balances/inventory-balances.service';
 import { DataSource } from 'typeorm';
+import { Order } from '../src/orders/entities/order.entity';
 
 const MAIN_STORE_ID = '11111111-1111-4111-8111-111111111111';
 const MALL_STORE_ID = '22222222-2222-4222-8222-222222222222';
@@ -1162,6 +1163,76 @@ describe('Zirba API (e2e)', () => {
       .delete(`/api/purchases/${adminCreatedPurchaseId}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
+  });
+
+  it('reconciles exact order IDs across pages and filters, with store authorization', async () => {
+    const payload = {
+      clientOrderId: 'reconcile-ci-old-sale',
+      storeId: MAIN_STORE_ID,
+      cashierName: 'Reconcile Test',
+      status: 'COMPLETED',
+      paymentMethod: 'CASH',
+      subtotal: 15,
+      discount: 0,
+      tax: 0,
+      total: 15,
+      orderedAt: '2025-01-03T08:00:00.000Z',
+      items: [{ productName: 'Reconcile CI Product', quantity: 1, unitPrice: 15, lineTotal: 15 }],
+    };
+    const create = (clientOrderId: string, storeId: string, orderedAt = payload.orderedAt) =>
+      request(app.getHttpServer()).post('/api/orders')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ ...payload, clientOrderId, storeId, orderedAt });
+    await create(payload.clientOrderId, MAIN_STORE_ID).expect(201);
+    await create('reconcile-ci-newer-sale', MAIN_STORE_ID, '2025-01-04T08:00:00.000Z').expect(201);
+    await create('reconcile-ci-other-store', MALL_STORE_ID).expect(201);
+
+    const list = await request(app.getHttpServer()).get('/api/orders')
+      .set('Authorization', `Bearer ${cashierMainToken}`)
+      .query({ storeId: MAIN_STORE_ID, from: '2025-01-04', limit: 1 }).expect(200);
+    expect(list.body.some((row: Order) => row.clientOrderId === payload.clientOrderId)).toBe(false);
+
+    const ids = [payload.clientOrderId, 'reconcile-ci-newer-sale', 'reconcile-ci-other-store', 'reconcile-ci-offline-new'];
+    const check = (token: string, storeId: string, clientOrderIds = ids) =>
+      request(app.getHttpServer()).post('/api/orders/reconcile')
+        .set('Authorization', `Bearer ${token}`).send({ storeId, clientOrderIds });
+    const first = await check(cashierMainToken, MAIN_STORE_ID).expect(200);
+    expect(first.body).toEqual({
+      storeId: MAIN_STORE_ID,
+      existingIds: [payload.clientOrderId, 'reconcile-ci-newer-sale'],
+      missingIds: ['reconcile-ci-other-store', 'reconcile-ci-offline-new'],
+    });
+    await check(cashierMainToken, MALL_STORE_ID).expect(403);
+    await check(adminToken, MAIN_STORE_ID, Array.from({ length: 201 }, (_, i) => String(i))).expect(400);
+    await check(adminToken, MAIN_STORE_ID, []).expect(400);
+    await request(app.getHttpServer()).post('/api/orders/reconcile')
+      .send({ storeId: MAIN_STORE_ID, clientOrderIds: ids }).expect(401);
+    const report = () => request(app.getHttpServer())
+      .get(`/api/admin/stores/${MAIN_STORE_ID}/product-sales`)
+      .query({ from: '2025-01-03', to: '2025-01-03' })
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect((await report()).body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ productName: 'Reconcile CI Product', netAmount: 15 }),
+    ]));
+
+    // Direct SQL-style deletion is intentionally tested in the disposable SQLite DB only.
+    await dataSource.getRepository(Order).delete({ clientOrderId: payload.clientOrderId });
+    const [deviceA, deviceB] = await Promise.all([
+      check(adminToken, MAIN_STORE_ID).expect(200),
+      check(cashierMainToken, MAIN_STORE_ID).expect(200),
+    ]);
+    expect(deviceA.body).toEqual(deviceB.body);
+    expect(deviceA.body.missingIds).toContain(payload.clientOrderId);
+    expect(deviceA.body.existingIds).toEqual(['reconcile-ci-newer-sale']);
+    expect((await report()).body).toEqual([]);
+    const branch = await check(adminToken, MALL_STORE_ID).expect(200);
+    expect(branch.body.existingIds).toEqual(['reconcile-ci-other-store']);
+
+    // The server must continue accepting a legitimate first-time offline sale.
+    await create('reconcile-ci-offline-new', MAIN_STORE_ID).expect(201);
+    const after = await check(cashierMainToken, MAIN_STORE_ID).expect(200);
+    expect(after.body.existingIds).toContain('reconcile-ci-offline-new');
+    expect(after.body.missingIds).toContain(payload.clientOrderId);
   });
 
   afterAll(async () => {

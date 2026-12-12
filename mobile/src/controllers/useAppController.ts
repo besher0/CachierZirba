@@ -156,6 +156,7 @@ import { recoverPendingCreateJobs } from "./syncQueueRecovery";
 import {
   confirmedMissing,
   createOrderReceiptStore,
+  deliverOrderWithReceipt,
   knownOrderIds,
   orderJobIdentity,
   orderKey,
@@ -2225,7 +2226,7 @@ export function useAppController() {
         setRemoteOrders((previous) => {
           const rows = new Map(previous.map((item) => [item.clientOrderId, item]));
           data.forEach((item) => rows.set(item.clientOrderId, item));
-          return Array.from(rows.values());
+          return removeConfirmedOrders(Array.from(rows.values()), deletedOrderKeysRef.current);
         });
       } catch {
         if (!cancelled) {
@@ -2454,7 +2455,7 @@ export function useAppController() {
             ),
           ]);
 
-        const orders = orderData
+        const orders = removeConfirmedOrders(orderData, deletedOrderKeysRef.current)
           .map(mapApiOrderToRow)
           .filter((item) =>
             isInCycle(toBusinessDateFromTimestamp(item.orderedAt), item.orderedAt),
@@ -3595,28 +3596,25 @@ export function useAppController() {
 
   const submitOrderWithReceipt = useCallback(async (token: string, payload: CreateOrderPayload) => {
     const key = orderKey(payload);
-    const snapshot = orderSnapshotRef.current;
-    if (snapshot.token !== token) throw new ApiError(401, "Session changed.");
-    const receipt = await orderReceipts.get(payload);
-    if (receipt === "missing" || deletedOrderKeysRef.current.has(key)) {
-      await orderReceipts.record(payload, "missing");
+    const result = await deliverOrderWithReceipt(payload, {
+      receipts: orderReceipts,
+      assertCanSend: () => {
+        if (orderSnapshotRef.current.token !== token) throw new ApiError(401, "Session changed.");
+      },
+      isConfirmedMissing: () => deletedOrderKeysRef.current.has(key),
+      isKnownAccepted: () => {
+        const snapshot = orderSnapshotRef.current;
+        return snapshot.orders.some((row) => row.synced === true && orderKey(row) === key) ||
+          snapshot.remoteOrders.some((row) => orderKey(row) === key);
+      },
+      send: () => postOrder(token, payload),
+    });
+    if (result.kind === "missing") {
       applyConfirmedOrderDeletion([payload]);
       return undefined;
     }
-    const alreadyAccepted = receipt === "accepted" ||
-      snapshot.orders.some((row) => row.synced === true && orderKey(row) === key) ||
-      snapshot.remoteOrders.some((row) => orderKey(row) === key);
-    if (alreadyAccepted) {
-      await orderReceipts.record(payload, "accepted");
-      markOrderSynced(payload);
-      return undefined;
-    }
-    // A genuinely new offline order must still be sent even when absent from the server.
-    const order = await postOrder(token, payload);
-    if (orderKey(order) !== key) throw new Error("Order acknowledgement does not match request");
-    await orderReceipts.record(payload, "accepted");
     markOrderSynced(payload);
-    return order;
+    return result.order;
   }, [applyConfirmedOrderDeletion, markOrderSynced, orderReceipts]);
 
   const markSettlementSynced = useCallback((referenceId: string) => {
@@ -3704,10 +3702,11 @@ export function useAppController() {
   }, [persistArrayDeferred]);
 
   const upsertRemoteOrder = useCallback((order: ApiOrder) => {
+    if (deletedOrderKeysRef.current.has(orderKey(order))) return;
     setRemoteOrders((previous) => {
       const rows = new Map(previous.map((item) => [item.clientOrderId, item]));
       rows.set(order.clientOrderId, order);
-      return Array.from(rows.values()).sort((a, b) =>
+      return removeConfirmedOrders(Array.from(rows.values()), deletedOrderKeysRef.current).sort((a, b) =>
         b.orderedAt.localeCompare(a.orderedAt),
       );
     });
@@ -4078,7 +4077,7 @@ export function useAppController() {
         storeId: selectedStoreId,
         limit: ORDER_REFRESH_LIMIT,
       });
-      setRemoteOrders(data);
+      setRemoteOrders(removeConfirmedOrders(data, deletedOrderKeysRef.current));
       return true;
     } catch (error: unknown) {
       handleApiFailure(error, "طھط¹ط°ط± طھط­ط¯ظٹط« ط·ظ„ط¨ط§طھ ط§ظ„طھط³ظˆظٹط© ظ…ظ† ط§ظ„ط³ظٹط±ظپط±.");
@@ -4584,7 +4583,7 @@ export function useAppController() {
           refreshProductsData(),
         ]);
 
-        setRemoteOrders(orderData);
+        setRemoteOrders(removeConfirmedOrders(orderData, deletedOrderKeysRef.current));
         replaceRemotePurchases(purchaseData);
         setRemoteExpenses(expenseData);
         setRemoteInventoryStockRows(stockData);
@@ -5114,7 +5113,9 @@ export function useAppController() {
     const check = async () => {
       if (AppState.currentState !== "active" || cancelled) return;
       const changed = await reconcileKnownOrderCache(authToken, selectedStoreId);
-      if (!cancelled && changed) {
+      // The admin dashboard may aggregate branches never cached on this device.
+      // Refresh its live sales reports even if no local deletion was detected.
+      if (!cancelled && (changed || activeScreen === "admin" || activeScreen === "orders")) {
         void refreshActiveScreenDataRef.current({ force: true, showIndicator: false });
       }
     };

@@ -9,6 +9,8 @@ import { Product } from '../src/products/entities/product.entity';
 import { Purchase } from '../src/purchases/entities/purchase.entity';
 import { PurchasesService } from '../src/purchases/purchases.service';
 import { Store } from '../src/stores/entities/store.entity';
+import { Order } from '../src/orders/entities/order.entity';
+import { OrdersService } from '../src/orders/orders.service';
 import { StoresService } from '../src/stores/stores.service';
 
 const testUrl = process.env.ZIRBA_TEST_POSTGRES_URL;
@@ -17,6 +19,7 @@ const postgresDescribe = testUrl ? describe : describe.skip;
 postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
   let db: DataSource;
   let service: PurchasesService;
+  let orders: OrdersService;
   let storeId: string;
   const admin: AuthUser = {
     id: 'test-admin', username: 'test-admin', displayName: 'Test',
@@ -55,6 +58,7 @@ postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
     service = new PurchasesService(
       db.getRepository(Purchase), new StoresService(storeRepository), balances,
     );
+    orders = new OrdersService(db.getRepository(Order), new StoresService(storeRepository), balances);
   }, 30000);
 
   afterAll(async () => {
@@ -92,4 +96,19 @@ postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
     expect(await db.getRepository(Purchase).countBy({ clientPurchaseId: id })).toBe(0);
     expect(await balance()).toBe(0);
   }, 30000);
+
+  it('checks exact order presence after a direct PostgreSQL delete without changing inventory', async () => {
+    const clientOrderId = 'pg-reconcile-order';
+    const payload = {
+      clientOrderId, storeId, subtotal: 10, total: 10,
+      items: [{ productName: 'CI Product', quantity: 1, unitPrice: 10, lineTotal: 10 }],
+    };
+    await orders.create(payload, admin);
+    const before = await balance();
+    const query = { storeId, clientOrderIds: [clientOrderId, 'pg-never-uploaded'] };
+    expect(await orders.reconcile(query, admin)).toEqual({ storeId, existingIds: [clientOrderId], missingIds: ['pg-never-uploaded'] });
+    await db.getRepository(Order).delete({ clientOrderId });
+    expect(await orders.reconcile(query, admin)).toEqual({ storeId, existingIds: [], missingIds: query.clientOrderIds });
+    expect(await balance()).toBe(before);
+  });
 });

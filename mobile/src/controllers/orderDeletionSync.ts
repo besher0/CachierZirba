@@ -65,29 +65,34 @@ export function createOrderReceiptStore(storage: {
   setItem(key: string, value: string): Promise<void>;
 }) {
   const prefix = "zirba.order.receipt.v1:";
-  const memory = new Map<string, OrderEvidence | undefined>();
+  const memory = new Map<string, OrderEvidence>();
   let writes = Promise.resolve();
   const storageKey = (order: OrderIdentity) => prefix + encodeURIComponent(orderKey(order));
 
   async function get(order: OrderIdentity): Promise<OrderEvidence | undefined> {
     const key = orderKey(order);
     const current = memory.get(key);
-    if (memory.has(key)) return current;
+    if (current) return current;
     const value = await storage.getItem(storageKey(order));
     if (value !== null && value !== "accepted" && value !== "missing") {
       throw new Error("Invalid local order receipt");
     }
     const latest = memory.get(key) ?? value ?? undefined;
-    memory.set(key, latest);
+    if (latest) memory.set(key, latest);
     return latest;
   }
 
   async function record(order: OrderIdentity, evidence: OrderEvidence): Promise<void> {
     const key = orderKey(order);
-    // Persist serially, never downgrade a confirmed deletion to accepted.
+    // Retain evidence immediately, including when a write fails after a successful POST.
+    if (memory.get(key) !== "missing") memory.set(key, evidence);
     const task = writes.catch(() => undefined).then(async () => {
-      const current = await get(order);
-      const value = current === "missing" ? "missing" : evidence;
+      const persisted = await storage.getItem(storageKey(order));
+      if (persisted !== null && persisted !== "accepted" && persisted !== "missing") {
+        throw new Error("Invalid local order receipt");
+      }
+      const value = persisted === "missing" || memory.get(key) === "missing"
+        ? "missing" : evidence;
       memory.set(key, value);
       await storage.setItem(storageKey(order), value);
     });
@@ -96,4 +101,39 @@ export function createOrderReceiptStore(storage: {
   }
 
   return { get, record };
+}
+
+
+export type OrderReceiptStore = ReturnType<typeof createOrderReceiptStore>;
+
+/** The real queue delivery path, injectable so failures/restarts can be regression tested. */
+export async function deliverOrderWithReceipt<T extends OrderIdentity>(
+  identity: OrderIdentity,
+  options: {
+    receipts: OrderReceiptStore;
+    isKnownAccepted: () => boolean;
+    isConfirmedMissing: () => boolean;
+    assertCanSend: () => void;
+    send: () => Promise<T>;
+  },
+): Promise<{ kind: "missing" | "accepted"; order?: T }> {
+  options.assertCanSend();
+  const evidence = await options.receipts.get(identity);
+  options.assertCanSend();
+  if (evidence === "missing" || options.isConfirmedMissing()) {
+    await options.receipts.record(identity, "missing");
+    return { kind: "missing" };
+  }
+  if (evidence === "accepted" || options.isKnownAccepted()) {
+    await options.receipts.record(identity, "accepted");
+    return { kind: await options.receipts.get(identity) === "missing" ? "missing" : "accepted" };
+  }
+  // An unacknowledged, new local order must not be discarded based on absence.
+  const order = await options.send();
+  if (orderKey(order) !== orderKey(identity)) throw new Error("Order acknowledgement does not match request");
+  await options.receipts.record(identity, "accepted");
+  if (await options.receipts.get(identity) === "missing" || options.isConfirmedMissing()) {
+    return { kind: "missing" };
+  }
+  return { kind: "accepted", order };
 }
