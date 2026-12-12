@@ -1,0 +1,33 @@
+# App controller decomposition
+
+The public useAppController interface remains unchanged. The main hook coordinates state, session lifecycle, and screen/shell context; domain hooks are invoked unconditionally in the same execution order as the original statements. Inputs use explicit TypeScript types and outputs are inferred. No database or production configuration changes.
+
+Before: 9357 lines. After: 2575 lines. Extracted 25 hooks plus controllerShared.ts.
+
+- useNavigationController: 169 original lines
+- useProductCatalogView: 98 original lines
+- useSelectedStoreData: 92 original lines
+- useMergedHistory: 280 original lines
+- usePurchaseReports: 373 original lines
+- useSalesReportRows: 146 original lines
+- useSettlementDetails: 243 original lines
+- useInventoryReports: 111 original lines
+- useSettlementReports: 409 original lines
+- useDashboardView: 122 original lines
+- useSyncRecordUpdates: 391 original lines
+- useResourceFetchers: 812 original lines
+- useRefreshCoordinator: 235 original lines
+- useDateFilters: 231 original lines
+- useSyncQueueController: 430 original lines
+- usePosKeypad: 138 original lines
+- useCartActions: 189 original lines
+- useOrderActions: 133 original lines
+- useSettlementActions: 233 original lines
+- useExpenseActions: 341 original lines
+- useProductActions: 255 original lines
+- usePurchaseActions: 507 original lines
+- useEmployeeActions: 360 original lines
+- useInventoryActions: 298 original lines
+- useExportActions: 91 original lines
+
+The validation branch ran TypeScript, all existing mobile regression scripts and Expo web export against these exact extracted sources. The session lifecycle block was not extracted because two inferred types required explicit import work; it remains in the main hook rather than accepting an unverified transformation. Native runtime smoke testing still required. Keep domain boundaries explicit; avoid introducing a global mutable controller context or any-typed dependency bag.
