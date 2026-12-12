@@ -44,6 +44,7 @@ jobs:
       - run: node scripts/test-sync-invalidation.js
       - run: node scripts/test-order-deletion-sync.js
       - run: node scripts/test-purchase-invoice-html.js
+      - run: node scripts/test-offline-inventory.js
       - run: npm run export:web
 
   dependency-audit:
