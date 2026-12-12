@@ -73,3 +73,7 @@ The CI regression check compares the screen, shell and root return keys to the p
 ## Report filtering and typed screens
 
 Cycle history and expense filters now live in `useCycleHistoryFilters` and pure `reportFilters` with boundary/legacy tests. The screen and shell contexts derive from the controller return type rather than a string-keyed unknown record. Seven screen components are type-checked again. Other legacy screens still require gradual removal of `@ts-nocheck` and `as any`. The login demo panel no longer displays example passwords in the client. Existing account credentials and production data are not changed; rotate any credentials that were previously exposed through a separately approved procedure.
+
+## Typed legacy screens completed
+
+All seven remaining legacy screens were restored to TypeScript checking, removing unchecked context casts and spurious destructured names. Purchase and settlement section lists use tagged row variants; the inactive destruction-form implementation was removed. Optional withdrawal timestamps and the draggable-grid style prop are handled explicitly. The exact seven modified screens passed the complete validation CI run 48975492930 before adoption on main. The public controller context contract remains unchanged. A new CI guard rejects TypeScript diagnostic suppression and explicit any in top-level TSX screens. Native device smoke testing is still required.
