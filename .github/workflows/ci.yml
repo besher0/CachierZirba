@@ -95,3 +95,20 @@ jobs:
           NODE_ENV: test
           DATABASE_URL: ''
           ZIRBA_TEST_POSTGRES_URL: postgresql://zirba_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zirba_ci
+      - name: Verify logical backup and restore on disposable PostgreSQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp ../ops/backup-postgres.sh "$PG_CONTAINER:/tmp/backup-postgres.sh"
+          docker exec -e PGHOST=127.0.0.1 -e PGUSER=zirba_ci -e PGDATABASE=zirba_ci -e PGPASSWORD=local_ci_only "$PG_CONTAINER" sh -ec '
+            dump=$(sh /tmp/backup-postgres.sh /tmp/zirba-ci-backups)
+            test -s "$dump"
+            createdb zirba_restore_ci
+            pg_restore --no-password --exit-on-error --no-owner --no-acl --dbname=zirba_restore_ci "$dump"
+            for table in orders purchases inventory_balances; do
+              source=$(psql -XAt -c "SELECT COUNT(*) FROM $table")
+              restored=$(psql -XAt -d zirba_restore_ci -c "SELECT COUNT(*) FROM $table")
+              test "$source" = "$restored"
+              echo "$table restored row count: $restored"
+            done
+          '

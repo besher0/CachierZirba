@@ -100,6 +100,11 @@ async function main() {
   await a.record(deleted, "accepted");
   assert.equal(await a.get(deleted), "missing");
   assert.equal(await a.get(otherStore), undefined);
+  // Even after the local order and queue rows are both gone, a restart loads deletion evidence.
+  const restartedMissing = await createOrderReceiptStore(deviceA).listMissingKeys();
+  assert.deepEqual([...restartedMissing], [orderKey(deleted)]);
+  assert.deepEqual(removeConfirmedOrders([deleted, otherStore], restartedMissing), [otherStore]);
+  assert.equal((await createOrderReceiptStore(deviceB).listMissingKeys()).has(orderKey(deleted)), true);
 
   // The actual new local order survives interruption and can be sent after reconnect.
   online = false;

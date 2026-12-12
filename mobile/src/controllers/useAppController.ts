@@ -5938,8 +5938,8 @@ export function useAppController() {
           .map(correctCachedPurchaseDate)
           .filter((item) => item.synced !== true);
         const correctedQueue = cachedQueue.map(correctPurchaseSyncJobDate);
-        const accepted = new Set<string>();
-        const missing = new Set<string>();
+        const missing = await orderReceipts.listMissingKeys().catch(() => new Set<string>());
+        const accepted = new Set<string>(missing);
         const identities = new Map<string, OrderIdentity>();
         for (const order of cachedOrders) {
           identities.set(orderKey(order), order);
@@ -5955,7 +5955,11 @@ export function useAppController() {
             try {
               const evidence = await orderReceipts.get(identity);
               if (evidence) accepted.add(key);
-              if (evidence === "missing") missing.add(key);
+              if (evidence === "missing") {
+                missing.add(key);
+                // Upgrade older per-order receipts to the discoverable index.
+                await orderReceipts.record(identity, "missing");
+              }
             } catch {
               // Preserve local data on read failure. The write guard retries the receipt read.
             }

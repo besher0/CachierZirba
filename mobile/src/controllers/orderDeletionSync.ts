@@ -65,6 +65,29 @@ export function createOrderReceiptStore(storage: {
   setItem(key: string, value: string): Promise<void>;
 }) {
   const prefix = "zirba.order.receipt.v1:";
+  const missingIndexKey = "zirba.order.missing-index.v1";
+
+  function parseKey(key: string): OrderIdentity {
+    const tuple: unknown = JSON.parse(key);
+    if (!Array.isArray(tuple) || tuple.length !== 2 ||
+        tuple.some(value => typeof value !== "string" || !value)) {
+      throw new Error("Invalid local order identity");
+    }
+    const identity = { storeId: tuple[0] as string, clientOrderId: tuple[1] as string };
+    if (orderKey(identity) !== key) throw new Error("Invalid local order key");
+    return identity;
+  }
+
+  async function readMissingIndex(): Promise<Set<string>> {
+    const raw = await storage.getItem(missingIndexKey);
+    if (raw === null) return new Set();
+    const keys: unknown = JSON.parse(raw);
+    if (!Array.isArray(keys) || keys.some(key => typeof key !== "string")) {
+      throw new Error("Invalid local deletion index");
+    }
+    for (const key of keys as string[]) parseKey(key);
+    return new Set(keys as string[]);
+  }
   const memory = new Map<string, OrderEvidence>();
   let writes = Promise.resolve();
   const storageKey = (order: OrderIdentity) => prefix + encodeURIComponent(orderKey(order));
@@ -95,12 +118,37 @@ export function createOrderReceiptStore(storage: {
         ? "missing" : evidence;
       memory.set(key, value);
       await storage.setItem(storageKey(order), value);
+      if (value === "missing") {
+        // Keep a discoverable index even after the actual order and queue row are removed.
+        const index = await readMissingIndex();
+        if (!index.has(key)) {
+          index.add(key);
+          await storage.setItem(missingIndexKey, JSON.stringify([...index]));
+        }
+      }
     });
     writes = task;
     await task;
   }
 
-  return { get, record };
+  async function listMissingKeys(): Promise<Set<string>> {
+    const index = await readMissingIndex();
+    const confirmed = new Set<string>();
+    const keys = [...index];
+    // The index is only an accelerator. Require the exact persisted missing receipt.
+    for (let offset = 0; offset < keys.length; offset += 100) {
+      await Promise.all(keys.slice(offset, offset + 100).map(async key => {
+        try {
+          if (await get(parseKey(key)) === "missing") confirmed.add(key);
+        } catch {
+          // A failed receipt read is not deletion evidence.
+        }
+      }));
+    }
+    return confirmed;
+  }
+
+  return { get, record, listMissingKeys };
 }
 
 
