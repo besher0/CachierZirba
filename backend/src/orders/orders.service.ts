@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
@@ -36,7 +36,7 @@ export class OrdersService {
     });
 
     if (existing) {
-      return existing;
+      return this.assertOrderStore(existing, scopedStoreId);
     }
 
     try {
@@ -67,7 +67,8 @@ export class OrdersService {
       return this.findById(saved.id);
     } catch (error: unknown) {
       if (isUniqueConstraintError(error)) {
-        return this.findByClientOrderId(dto.clientOrderId);
+        const existingOrder = await this.findByClientOrderId(dto.clientOrderId);
+        return this.assertOrderStore(existingOrder, scopedStoreId);
       }
       throw error;
     }
@@ -80,7 +81,8 @@ export class OrdersService {
     const qb = this.orderRepository
       .createQueryBuilder('o')
       .leftJoinAndSelect('o.store', 'store')
-      .orderBy('o.orderedAt', 'DESC');
+      .orderBy('o.orderedAt', 'DESC')
+      .addOrderBy('o.id', 'DESC');
 
     const scopedStoreId = this.resolveStoreForRead(query.storeId, authUser);
     if (scopedStoreId) {
@@ -133,6 +135,13 @@ export class OrdersService {
       );
     }
 
+    return order;
+  }
+
+  private assertOrderStore(order: Order, storeId: string): Order {
+    if (order.storeId !== storeId) {
+      throw new ConflictException('Order identifier is already in use.');
+    }
     return order;
   }
 

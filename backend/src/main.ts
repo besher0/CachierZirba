@@ -6,8 +6,24 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
+  // Trust forwarded IPs only when the operator explicitly configures a trusted proxy.
+  const proxyHops = process.env.TRUST_PROXY_HOPS;
+  if (proxyHops !== undefined) {
+    const hops = Number(proxyHops);
+    if (!Number.isInteger(hops) || hops < 0 || hops > 5) {
+      throw new Error('TRUST_PROXY_HOPS must be an integer between 0 and 5.');
+    }
+    app.getHttpAdapter().getInstance().set('trust proxy', hops);
+  }
+
+  const allowedOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',').map((origin) => origin.trim()).filter(Boolean);
+  const enforceCors = process.env.CORS_ENFORCE_ALLOWLIST === 'true';
+  if (enforceCors && (!allowedOrigins.length || allowedOrigins.includes('*'))) {
+    throw new Error('CORS_ENFORCE_ALLOWLIST requires explicit CORS_ORIGINS.');
+  }
   app.enableCors({
-    origin: '*',
+    origin: enforceCors ? allowedOrigins : '*',
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: '*',
     optionsSuccessStatus: 204,

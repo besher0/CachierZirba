@@ -1,27 +1,30 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { JWT_SECRET } from '../constants/auth.constants';
 import { AuthUser } from '../interfaces/auth-user.interface';
 import { JwtPayload } from '../interfaces/jwt-payload.interface';
+import { UsersService } from '../../users/users.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(private readonly usersService: UsersService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: JWT_SECRET,
+      algorithms: ['HS256'],
     });
   }
 
-  validate(payload: JwtPayload): AuthUser {
-    return {
-      id: payload.sub,
-      username: payload.username,
-      role: payload.role,
-      displayName: payload.displayName,
-      storeId: payload.storeId ?? null,
-    };
+  async validate(payload: JwtPayload): Promise<AuthUser> {
+    if (typeof payload.sub !== 'string' || !payload.sub) {
+      throw new UnauthorizedException('Invalid token.');
+    }
+    const user = await this.usersService.findById(payload.sub);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('User is not active.');
+    }
+    return this.usersService.toAuthUser(user);
   }
 }

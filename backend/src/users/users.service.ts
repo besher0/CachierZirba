@@ -1,4 +1,4 @@
-﻿import { Injectable, OnModuleInit } from '@nestjs/common';
+﻿import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { hash } from 'bcryptjs';
 import { Repository } from 'typeorm';
@@ -9,6 +9,7 @@ import { User } from './entities/user.entity';
 
 @Injectable()
 export class UsersService implements OnModuleInit {
+  private readonly logger = new Logger(UsersService.name);
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
@@ -60,7 +61,7 @@ export class UsersService implements OnModuleInit {
 
     await this.ensureAccount({
       username: 'مها',
-      password: 'abcd',
+      password: process.env.ZIRBA_BOOTSTRAP_ADMIN_PASSWORD ?? (process.env.NODE_ENV === 'production' ? '' : 'abcd'),
       displayName: 'مها',
       role: UserRole.ADMIN,
       storeId: null,
@@ -69,7 +70,7 @@ export class UsersService implements OnModuleInit {
 
     await this.ensureAccount({
       username: 'محافظة',
-      password: '0000',
+      password: process.env.ZIRBA_BOOTSTRAP_MAIN_PASSWORD ?? (process.env.NODE_ENV === 'production' ? '' : '0000'),
       displayName: 'كاشير محافظة',
       role: UserRole.CASHIER,
       storeId: mainStore?.id ?? null,
@@ -78,7 +79,7 @@ export class UsersService implements OnModuleInit {
 
     await this.ensureAccount({
       username: 'فرقان',
-      password: '1111',
+      password: process.env.ZIRBA_BOOTSTRAP_MALL_PASSWORD ?? (process.env.NODE_ENV === 'production' ? '' : '1111'),
       displayName: 'كاشير فرقان',
       role: UserRole.CASHIER,
       storeId: mallStore?.id ?? null,
@@ -87,7 +88,7 @@ export class UsersService implements OnModuleInit {
 
     await this.ensureAccount({
       username: 'اندلس',
-      password: '5555',
+      password: process.env.ZIRBA_BOOTSTRAP_ANDALUS_PASSWORD ?? (process.env.NODE_ENV === 'production' ? '' : '5555'),
       displayName: 'كاشير اندلس',
       role: UserRole.CASHIER,
       storeId: andalusStore?.id ?? null,
@@ -129,10 +130,19 @@ export class UsersService implements OnModuleInit {
         })
       : [];
 
+    // Existing production accounts must never be silently reactivated or reassigned.
+    if (process.env.NODE_ENV === 'production' && (existingPrimary || legacyUsers.length > 0)) {
+      return;
+    }
+
     const account = existingPrimary ?? legacyUsers[0] ?? this.userRepository.create();
     const isNewAccount = !account.id;
     account.username = normalizedUsername;
     if (isNewAccount) {
+      if (process.env.NODE_ENV === 'production' && password.length < 12) {
+        this.logger.warn('Skipped creating a default account without an explicit strong bootstrap password.');
+        return;
+      }
       account.passwordHash = await hash(password, 10);
     }
     account.role = role;
