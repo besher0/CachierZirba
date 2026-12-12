@@ -1,4 +1,3 @@
-// @ts-nocheck
 import React from "react";
 import { SectionList } from "react-native";
 
@@ -81,23 +80,26 @@ export function PurchasesScreen() {
     todaySupplyInputs,
     updatePurchaseDatePickerInputValue,
     updateTodaySupplyInput,
-  } = useAppScreenContext() as any;
+  } = useAppScreenContext();
 
   const sections = [
-    { key: "supply", data: productSupplyRows },
-    { key: "sales", data: purchaseProductSalesSummaryRows },
-    { key: "summary", data: purchaseHistorySummaryRows },
-    { key: "history", data: filteredPurchaseRows },
+    { key: "supply", data: productSupplyRows.map(row => ({ ...row, rowKind: "supply" as const })) },
+    { key: "sales", data: purchaseProductSalesSummaryRows.map(row => ({ ...row, rowKind: "sales" as const })) },
+    { key: "summary", data: purchaseHistorySummaryRows.map(row => ({ ...row, rowKind: "summary" as const })) },
+    { key: "history", data: filteredPurchaseRows.map(row => ({ ...row, rowKind: "history" as const })) },
   ];
+  type ListRow = (typeof sections)[number]["data"][number];
 
   return (
     <>
-      <SectionList
+      <SectionList<ListRow, { key: string }>
         style={styles.flexOne}
         contentContainerStyle={styles.content}
         sections={sections}
         keyExtractor={(item, index) =>
-          item.key ?? item.productId ?? item.clientPurchaseId ?? `${index}`
+          ("key" in item ? item.key : undefined) ??
+          ("productId" in item ? item.productId : undefined) ??
+          ("clientPurchaseId" in item ? item.clientPurchaseId : undefined) ?? `${index}`
         }
       initialNumToRender={12}
       maxToRenderPerBatch={12}
@@ -278,8 +280,8 @@ export function PurchasesScreen() {
           </View>
         ) : null
       }
-      renderItem={({ item, section }) =>
-        section.key === "supply" ? (
+      renderItem={({ item }) =>
+        item.rowKind === "supply" ? (
           <View style={styles.supplyRow}>
             <View style={styles.orderRowMain}>
               <Text style={styles.orderRowId}>{item.name}</Text>
@@ -350,7 +352,7 @@ export function PurchasesScreen() {
               </View>
             ) : null}
           </View>
-        ) : section.key === "sales" ? (
+        ) : item.rowKind === "sales" ? (
           <View style={styles.orderRow}>
             <View style={styles.orderRowMain}>
               <Text style={styles.orderRowId}>{item.name}</Text>
@@ -375,7 +377,7 @@ export function PurchasesScreen() {
               </Text>
             </View>
           </View>
-        ) : section.key === "history" ? (
+        ) : item.rowKind === "history" ? (
           <View style={styles.orderRow}>
             <View style={styles.orderRowMain}>
               <Text style={styles.orderRowId}>{item.productName}</Text>
@@ -459,7 +461,7 @@ export function PurchasesScreen() {
                 : `${item.periodFrom ?? item.firstPurchaseDate} - ${
                     item.periodTo ?? item.lastPurchaseDate
                   }`}
-              {item.periodDaysCount > 1 ? ` | ${item.periodDaysCount} أيام` : ""}
+              {(item.periodDaysCount ?? 0) > 1 ? ` | ${item.periodDaysCount} أيام` : ""}
             </Text>
             {item.purchaseKind === "TAWASI" ? (
               <Text style={styles.orderRowMeta}>

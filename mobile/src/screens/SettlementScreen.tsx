@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { SectionList } from "react-native";
 
 import { useAppScreenContext } from "./AppScreenContext";
@@ -67,18 +66,19 @@ export function SettlementScreen() {
     updateSettlementActualInput,
     updateSharesInput,
     openAdminProductSalesDatePicker,
-  } = useAppScreenContext() as any;
+  } = useAppScreenContext();
 
   const sections = [
-    { key: "sales", data: settlementProductSalesSummaryRows },
-    { key: "adminProductSales", data: isAdmin ? [{ id: "admin-product-sales" }] : [] },
-    { key: "destructionInput", data: canManageInventory ? [{ id: "destruction-form" }] : [] },
-    { key: "destructionHistory", data: settlementInventoryDestructionRows },
-    { key: "audit", data: pieceStockAuditRows },
-    { key: "archive", data: settlementArchiveRows },
+    { key: "sales", data: settlementProductSalesSummaryRows.map(row => ({ ...row, rowKind: "sales" as const })) },
+    { key: "adminProductSales", data: (isAdmin ? [{ id: "admin-product-sales" }] : []).map(row => ({ ...row, rowKind: "adminProductSales" as const })) },
+    { key: "destructionInput", data: (canManageInventory ? [{ id: "destruction-form" }] : []).map(row => ({ ...row, rowKind: "destructionInput" as const })) },
+    { key: "destructionHistory", data: settlementInventoryDestructionRows.map(row => ({ ...row, rowKind: "destructionHistory" as const })) },
+    { key: "audit", data: pieceStockAuditRows.map(row => ({ ...row, rowKind: "audit" as const })) },
+    { key: "archive", data: settlementArchiveRows.map(row => ({ ...row, rowKind: "archive" as const })) },
   ];
+  type ListRow = (typeof sections)[number]["data"][number];
 
-  const sectionTitle = (section) => {
+  const sectionTitle = (section: { key: string }) => {
     switch (section.key) {
       case "sales":
         return "ملخص بيع المنتجات";
@@ -102,12 +102,14 @@ export function SettlementScreen() {
   );
 
   return (
-    <SectionList
+    <SectionList<ListRow, { key: string }>
       style={styles.flexOne}
       contentContainerStyle={styles.content}
       sections={sections}
       keyExtractor={(item, index) =>
-        item.productId ?? item.id ?? item.clientClosureId ?? `${index}`
+        ("productId" in item ? item.productId : undefined) ??
+        ("id" in item ? item.id : undefined) ??
+        ("clientClosureId" in item ? item.clientClosureId : undefined) ?? `${index}`
       }
       initialNumToRender={12}
       maxToRenderPerBatch={12}
@@ -263,8 +265,8 @@ export function SettlementScreen() {
           ) : null}
         </View>
       )}
-      renderItem={({ item, section }) => {
-        if (section.key === "sales") {
+      renderItem={({ item }) => {
+        if (item.rowKind === "sales") {
           return (
             <View style={styles.orderRow}>
               <View style={styles.orderRowMain}>
@@ -282,7 +284,7 @@ export function SettlementScreen() {
           );
         }
 
-        if (section.key === "adminProductSales") {
+        if (item.rowKind === "adminProductSales") {
           const reportRow = selectedAdminProductSalesRow ?? {
             soldQty: 0,
             refundedQty: 0,
@@ -397,7 +399,7 @@ export function SettlementScreen() {
           );
         }
 
-        if (section.key === "destructionInput") {
+        if (item.rowKind === "destructionInput") {
           return (
             <View style={styles.orderRow}>
               <Text style={styles.orderRowId}>اختر المنتج</Text>
@@ -465,41 +467,7 @@ export function SettlementScreen() {
           );
         }
 
-        if (false && section.key === "destructionInput") {
-          return (
-            <View style={styles.orderRow}>
-              <Text style={styles.orderRowId}>{item.name}</Text>
-              <Text style={styles.orderRowMeta}>
-                المتاح: {formatQuantity(item.remainingQty)} {item.unitType === "KG" ? "كيلو" : "قطعة"}
-              </Text>
-              <TextInput
-                style={styles.inputFull}
-                value={inventoryDestructionInputs[item.productId] ?? ""}
-                onChangeText={(value) => updateInventoryDestructionInput(item.productId, value)}
-                keyboardType="decimal-pad"
-                placeholder="كمية الإتلاف"
-                placeholderTextColor="#d7b3c4"
-              />
-              <TextInput
-                style={styles.inputFull}
-                value={inventoryDestructionNoteInputs[item.productId] ?? ""}
-                onChangeText={(value) =>
-                  updateInventoryDestructionNoteInput(item.productId, value)
-                }
-                placeholder="سبب الإتلاف اختياري"
-                placeholderTextColor="#d7b3c4"
-              />
-              <Pressable
-                style={styles.secondaryButton}
-                onPress={() => void recordInventoryDestruction(item.productId)}
-              >
-                <Text style={styles.secondaryButtonText}>إتلاف الكمية</Text>
-              </Pressable>
-            </View>
-          );
-        }
-
-        if (section.key === "destructionHistory") {
+        if (item.rowKind === "destructionHistory") {
           return (
             <View style={styles.orderRow}>
               <Text style={styles.orderRowId}>{item.productName}</Text>
@@ -512,7 +480,7 @@ export function SettlementScreen() {
           );
         }
 
-        if (section.key === "audit") {
+        if (item.rowKind === "audit") {
           return (
             <View style={styles.orderRow}>
               <View style={styles.orderRowMain}>
