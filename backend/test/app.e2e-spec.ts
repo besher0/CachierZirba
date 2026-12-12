@@ -498,6 +498,12 @@ describe('Zirba API (e2e)', () => {
     await request(app.getHttpServer())
       .post('/api/orders')
       .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ...orderPayload, storeId: MALL_STORE_ID })
+      .expect(409);
+
+    await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${adminToken}`)
       .send({
         ...orderPayload,
         clientOrderId: 'inv-order-refund-1',
@@ -884,6 +890,22 @@ describe('Zirba API (e2e)', () => {
     expect(response.body.category).toBe('RAW_MATERIALS');
   });
 
+  it('rejects a cross-store expense replay without changing the existing record', async () => {
+    await request(app.getHttpServer())
+      .post('/api/expenses')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        clientExpenseId: createdExpenseId,
+        storeId: MALL_STORE_ID,
+        expenseDate: '2026-05-15',
+        category: 'RAW_MATERIALS',
+        description: 'Cross-store replay',
+        amount: 842,
+        syncedAt: new Date().toISOString(),
+      })
+      .expect(409);
+  });
+
   it('GET /api/expenses should enforce cashier store scope on query', async () => {
     await request(app.getHttpServer())
       .get(`/api/expenses?storeId=${MALL_STORE_ID}`)
@@ -1026,6 +1048,23 @@ describe('Zirba API (e2e)', () => {
     createdPurchaseId = response.body.clientPurchaseId as string;
     expect(response.body.storeId).toBe(MAIN_STORE_ID);
     expect(response.body.productName).toBe('Premium Pistachio Cream');
+  });
+
+  it('rejects a cross-store purchase replay without changing inventory', async () => {
+    await request(app.getHttpServer())
+      .post('/api/purchases')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        clientPurchaseId: createdPurchaseId,
+        storeId: MALL_STORE_ID,
+        productName: 'Premium Pistachio Cream',
+        quantity: 12,
+        unitCost: 10.5,
+        totalCost: 126,
+        purchaseDate: '2026-05-15',
+        syncedAt: new Date().toISOString(),
+      })
+      .expect(409);
   });
 
   it('GET /api/purchases should enforce cashier store scope on query', async () => {
