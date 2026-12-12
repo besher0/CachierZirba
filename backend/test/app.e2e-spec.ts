@@ -164,6 +164,11 @@ describe('Zirba API (e2e)', () => {
     });
   });
 
+  it('GET /api/ready should verify database connectivity', async () => {
+    const response = await request(app.getHttpServer()).get('/api/ready').expect(200);
+    expect(response.body).toEqual({ service: 'zirba-backend', status: 'ok' });
+  });
+
   it('POST /api/auth/login should authenticate admin and cashier users', async () => {
     const admin = await request(app.getHttpServer())
       .post('/api/auth/login')

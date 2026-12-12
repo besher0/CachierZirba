@@ -111,4 +111,26 @@ postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
     expect(await orders.reconcile(query, admin)).toEqual({ storeId, existingIds: [], missingIds: query.clientOrderIds });
     expect(await balance()).toBe(before);
   });
+
+  it('handles a bounded burst of concurrent unique sales and duplicate retries', async () => {
+    const before = await balance();
+    const prefix = 'pg-burst-';
+    const count = 40;
+    const payload = (index: number) => ({
+      clientOrderId: prefix + index, storeId, subtotal: 10, total: 10,
+      items: [{ productName: 'CI Product', quantity: 1, unitPrice: 10, lineTotal: 10 }],
+    });
+    const started = Date.now();
+    for (let offset = 0; offset < count; offset += 10) {
+      // Ten independent sales with simultaneous duplicate retries.
+      await Promise.all(Array.from({ length: 10 }, (_, n) => offset + n)
+        .flatMap(index => [orders.create(payload(index), admin), orders.create(payload(index), admin)]));
+    }
+    const ids = Array.from({ length: count }, (_, n) => prefix + n);
+    const result = await orders.reconcile({ storeId, clientOrderIds: ids }, admin);
+    expect(result.existingIds).toHaveLength(count);
+    expect(result.missingIds).toEqual([]);
+    expect(await balance()).toBeCloseTo(before - count, 3);
+    console.info(`CI PostgreSQL burst: ${count * 2} submissions, ${count} unique orders, ${Date.now() - started} ms`);
+  }, 30000);
 });

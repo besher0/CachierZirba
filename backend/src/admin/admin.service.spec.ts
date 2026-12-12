@@ -331,6 +331,34 @@ describe('AdminService', () => {
     );
   });
 
+  it('expires stale dashboard entries and bounds cache growth', async () => {
+    const orderQb = createQueryBuilderMock({ rawMany: [] });
+    const settlementQb = createQueryBuilderMock({ rawMany: [] });
+    const withdrawalQb = createQueryBuilderMock({ rawOne: {} });
+    orderRepository.createQueryBuilder.mockReturnValue(orderQb);
+    dailySettlementRepository.createQueryBuilder.mockReturnValue(settlementQb);
+    cashboxWithdrawalRepository.createQueryBuilder.mockReturnValue(withdrawalQb);
+    let time = 100000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
+    try {
+      const first = { from: '2026-01-01' };
+      await service.getDashboard(first);
+      await service.getDashboard(first);
+      expect(orderQb.getRawMany).toHaveBeenCalledTimes(1);
+      time += 30001;
+      await service.getDashboard(first);
+      expect(orderQb.getRawMany).toHaveBeenCalledTimes(2);
+      for (let i = 0; i < 128; i++) {
+        const from = new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10);
+        await service.getDashboard({ from });
+      }
+      await service.getDashboard(first);
+      expect(orderQb.getRawMany).toHaveBeenCalledTimes(131);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('builds store summaries from aggregate rows instead of loading order and settlement rows', async () => {
     const orderQb = createQueryBuilderMock({
       rawOne: {

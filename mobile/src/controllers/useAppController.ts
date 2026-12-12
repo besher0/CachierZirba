@@ -440,8 +440,8 @@ export function useAppController() {
   const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [session, setSession] = useState<AuthSession | null>(null);
 
-  const [usernameInput, setUsernameInput] = useState("مها");
-  const [passwordInput, setPasswordInput] = useState("abcd");
+  const [usernameInput, setUsernameInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const [activeScreen, setActiveScreen] = useState<AppScreenKey>("pos");
@@ -3266,6 +3266,7 @@ export function useAppController() {
 
   const logout = useCallback((message: string) => {
     setSession(null);
+    setPasswordInput("");
     refreshTimestampsRef.current = {};
     void saveObject(STORAGE_KEYS.refreshTimestamps, {});
     setDashboardTotals(null);
@@ -5832,6 +5833,7 @@ export function useAppController() {
         },
       });
       setSession(authSession);
+      setPasswordInput("");
       refreshTimestampsRef.current = {};
       void saveObject(STORAGE_KEYS.refreshTimestamps, {});
       setActiveScreen("pos");
