@@ -1,4 +1,4 @@
-// @ts-nocheck
+import type { ExpenseCategoryOption } from "../support/appSupport";
 import { FlatList } from "react-native";
 
 import { useAppScreenContext } from "./AppScreenContext";
@@ -12,11 +12,8 @@ export function ExpensesScreen() {
     View,
     addExpenseCategoryOption,
     beginExpenseEdit,
-    buttonDisabled,
     canManageExpenses,
     clearExpenseImage,
-    dangerButton,
-    dangerButtonText,
     deleteExpenseRecord,
     effectiveExpenseCategoryOptions,
     expenseAmountInput,
@@ -54,9 +51,9 @@ export function ExpensesScreen() {
     setNewExpenseCategoryLabelInput,
     styles,
     toExpenseCategoryLabel,
-  } = useAppScreenContext() as any;
+  } = useAppScreenContext();
 
-  const renderCategory = (option, selected, onPress) => (
+  const renderCategory = (option: ExpenseCategoryOption | { value: "ALL"; label: string }, selected: boolean, onPress: () => void) => (
     <Pressable
       key={option.value}
       style={[styles.storeChip, selected && styles.storeChipSelected]}
