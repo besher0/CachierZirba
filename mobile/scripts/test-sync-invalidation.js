@@ -87,4 +87,37 @@ assert.equal(
   SYNC_RETRY_MAX_DELAY_MS,
 );
 
-console.log("sync invalidation tests passed");
+const {
+  getRunnableSyncJobs,
+  isExistingSettlementConflict,
+  isClientIdentifierConflict,
+  settlementDependencyKey,
+} = require(path.join(__dirname, "../src/controllers/syncQueuePolicy.ts"));
+
+const settlement = { ...job("DAILY_SETTLEMENT"), id: "settlement" };
+const audit = { ...job("ORDER"), id: "audit", referenceId: "audit_1" };
+const otherStoreAudit = {
+  ...audit, id: "other-audit", payload: { storeId: "store-2" },
+};
+const normalOrder = { ...job("ORDER"), id: "normal" };
+assert.deepEqual(getRunnableSyncJobs([normalOrder, audit, settlement]), [
+  normalOrder, settlement, audit,
+]);
+assert.deepEqual(getRunnableSyncJobs([audit, { ...settlement, permanentFailure: true }, otherStoreAudit]), [
+  otherStoreAudit,
+]);
+assert.notEqual(settlementDependencyKey(audit), settlementDependencyKey(otherStoreAudit));
+assert.equal(isExistingSettlementConflict(409, JSON.stringify({
+  message: "Daily settlement already exists for this store and business date.",
+})), true);
+assert.equal(isExistingSettlementConflict(409, JSON.stringify({
+  message: "Client identifier is already in use.",
+})), false);
+assert.equal(isExistingSettlementConflict(409, "Unknown conflict"), false);
+assert.equal(isExistingSettlementConflict(400, "Daily settlement already exists for this store and business date."), false);
+assert.equal(isClientIdentifierConflict(409, JSON.stringify({
+  message: "Client identifier is already in use.",
+})), true);
+assert.equal(isClientIdentifierConflict(409, "Unknown conflict"), false);
+
+console.log("sync invalidation, retry and settlement policy tests passed");

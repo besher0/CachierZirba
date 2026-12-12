@@ -3575,12 +3575,13 @@ export function useAppController() {
   }, []);
 
   const removeSettlementAdjustmentOrders = useCallback(
-    (createdAt: string) => {
+    (createdAt: string, storeId: string) => {
       setOrders((previous) => {
         const next = previous.filter(
           (order) =>
             !(
               order.createdLocallyAt === createdAt &&
+              order.storeId === storeId &&
               order.clientOrderId.startsWith("audit_")
             ),
         );
@@ -3596,7 +3597,7 @@ export function useAppController() {
           const entity = job.entity ?? job.type;
           return !(
             entity === "ORDER" &&
-            job.createdAt === createdAt &&
+            settlementDependencyKey(job) === JSON.stringify([storeId, createdAt]) &&
             job.referenceId.startsWith("audit_")
           );
         });
@@ -5627,7 +5628,7 @@ export function useAppController() {
           blockedSettlementAdjustmentTimes.add(dependencyKey);
           pendingSettlementTimes.delete(dependencyKey);
           markSettlementSynced(job.referenceId);
-          removeSettlementAdjustmentOrders(job.createdAt);
+          removeSettlementAdjustmentOrders(job.createdAt, (job.payload as CreateDailySettlementPayload).storeId);
           invalidateRefreshResources(job);
           void refreshDailySettlementsData({
             limit: 1,
@@ -7227,7 +7228,7 @@ export function useAppController() {
           isExistingSettlementConflict(error.status, error.bodyText)
         ) {
           markSettlementSynced(clientClosureId);
-          removeSettlementAdjustmentOrders(createdAt);
+          removeSettlementAdjustmentOrders(createdAt, effectiveStoreId);
           void refreshDailySettlementsData();
           void refreshStoresData();
           setStatusMessage(

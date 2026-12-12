@@ -41,3 +41,21 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: node scripts/test-sync-invalidation.js
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        project: [backend, mobile, desktop]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Report existing production vulnerabilities without suppressing their output.
+      # Switch to a blocking gate after the dependency remediation pass.
+      - name: Production dependency audit (report only)
+        working-directory: ${{ matrix.project }}
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
