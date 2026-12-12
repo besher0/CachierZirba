@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { UserRole } from '../auth/enums/user-role.enum';
 import { AuthUser } from '../auth/interfaces/auth-user.interface';
 import {
@@ -13,6 +13,7 @@ import { isUniqueConstraintError } from '../database/is-unique-constraint-error'
 import { InventoryBalancesService } from '../inventory-balances/inventory-balances.service';
 import { StoresService } from '../stores/stores.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { ReconcileOrdersDto } from './dto/reconcile-orders.dto';
 import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { Order } from './entities/order.entity';
 import { OrderStatus } from './enums/order-status.enum';
@@ -86,6 +87,25 @@ export class OrdersService {
       }
       throw error;
     }
+  }
+
+  async reconcile(
+    dto: ReconcileOrdersDto,
+    authUser: AuthUser,
+  ): Promise<{ storeId: string; existingIds: string[]; missingIds: string[] }> {
+    const storeId = this.resolveStoreForWrite(dto.storeId, authUser);
+    await this.storesService.findById(storeId);
+    const ids = [...new Set(dto.clientOrderIds)];
+    const rows = await this.orderRepository.find({
+      select: { clientOrderId: true },
+      where: { storeId, clientOrderId: In(ids) },
+    });
+    const existing = new Set(rows.map((row) => row.clientOrderId));
+    return {
+      storeId,
+      existingIds: ids.filter((id) => existing.has(id)),
+      missingIds: ids.filter((id) => !existing.has(id)),
+    };
   }
 
   async findAll(

@@ -319,6 +319,19 @@ export function postDailySettlement(
   });
 }
 
+export function reconcileOrders(
+  token: string,
+  storeId: string,
+  clientOrderIds: string[],
+): Promise<{ storeId: string; existingIds: string[]; missingIds: string[] }> {
+  return request('/orders/reconcile', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ storeId, clientOrderIds }),
+    ...WRITE_REQUEST_OPTIONS,
+  });
+}
+
 export function fetchOrders(token: string, query: ListQuery = {}): Promise<ApiOrder[]> {
   return request<ApiOrder[]>(`/orders${buildListQuery(query)}`, { token });
 }

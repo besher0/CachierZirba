@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/enums/user-role.enum';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { ReconcileOrdersDto } from './dto/reconcile-orders.dto';
 import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { Order } from './entities/order.entity';
 import { OrdersService } from './orders.service';
@@ -19,6 +20,16 @@ export class OrdersController {
     @CurrentUser() authUser: AuthUser,
   ): Promise<Order> {
     return this.ordersService.create(dto, authUser);
+  }
+
+  // Read-only, exact membership check; intentionally independent of list filters.
+  @Post('reconcile')
+  @HttpCode(200)
+  reconcile(
+    @Body() dto: ReconcileOrdersDto,
+    @CurrentUser() authUser: AuthUser,
+  ): Promise<{ storeId: string; existingIds: string[]; missingIds: string[] }> {
+    return this.ordersService.reconcile(dto, authUser);
   }
 
   @Get()
