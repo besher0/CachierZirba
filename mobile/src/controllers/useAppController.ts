@@ -1,20 +1,15 @@
 import { useAudioPlayer } from "expo-audio";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DraggableGrid } from "react-native-draggable-grid";
-import { Animated, AppState, Image, InteractionManager, Modal, Platform, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { DEFAULT_EXPENSE_CATEGORY_OPTIONS, PRODUCT_CATALOG, STORAGE_KEYS } from "../config";
-import { ApiError, fetchMe, postCashboxWithdrawal } from "../services/api";
-import { ApiCashboxWithdrawal, ApiDailySettlement, ApiExpense, ApiInventoryAdjustment, ApiInventoryDestruction, ApiInventoryStockRow, ApiOrder, ApiProductSalesSummaryRow, ApiPurchase, AppScreenKey, AuthSession, CartItem, CreateCashboxWithdrawalPayload, DashboardResponse, DashboardStoreSummary, Employee, EmployeeAbsenceEntry, EmployeeWithdrawalEntry, ExpenseCategory, LocalDailySettlement, LocalExpense, LocalInventoryAdjustment, LocalInventoryDestruction, LocalOrder, LocalProduct, LocalPurchase, ProductTemplate, Store, SyncJob } from "../types";
-import { toIsoDateOnlyInTimeZone } from "../utils/businessDate";
+import { Animated, Image, InteractionManager, Modal, Platform, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { STORAGE_KEYS } from "../config";
+import { LocalOrder, SyncJob } from "../types";
 import { styles } from "../views/appStyles";
 import { createDeferredArrayWriter } from "./deferredArrayWriter";
-import { createOrderReceiptStore } from "./orderDeletionSync";
-import { SYNC_RETRY_BASE_DELAY_MS } from "./syncQueueRetry";
 import { Pressable } from "../components/TapPressable";
-import { BRAND_CATEGORY, BRAND_FULL, BRAND_NAME, CLICK_SOUND_SOURCE, ExpenseCategoryOption, ExpenseRow, ICE_CREAM_CART_ITEM_ID, ICE_CREAM_CART_ITEM_NAME, MISC_CART_ITEM_ID, MISC_CART_ITEM_NAME, OrderHistoryRow, SettlementDayDetail, addDays, formatMoney, formatQuantity, isLikelyNetworkError, normalizeIsoTimestamp, normalizeNumericInputText, parseNumberInput, saveArray, saveObject, toIsoDateOnly, toLocalProduct, toOrderStatusLabel, toPaymentMethodLabel, toShortDate } from "../support/appSupport";
-import { ADMIN_DASHBOARD_ALL_STORES, DEFAULT_ADMIN_PRODUCT_SALES_LOOKBACK_DAYS, DEFAULT_PAYROLL_WEEK_START_DAY, PAYROLL_WEEKDAY_OPTIONS, RefreshTimestamps, ActiveScreenRefreshOptions, toBusinessDateFromTimestamp } from "./controllerShared";
+import { BRAND_CATEGORY, BRAND_FULL, BRAND_NAME, CLICK_SOUND_SOURCE, ExpenseRow, ICE_CREAM_CART_ITEM_ID, ICE_CREAM_CART_ITEM_NAME, MISC_CART_ITEM_ID, MISC_CART_ITEM_NAME, formatMoney, formatQuantity, normalizeIsoTimestamp, saveArray, toOrderStatusLabel, toPaymentMethodLabel, toShortDate } from "../support/appSupport";
+import { ADMIN_DASHBOARD_ALL_STORES, PAYROLL_WEEKDAY_OPTIONS, toBusinessDateFromTimestamp } from "./controllerShared";
 import { useNavigationController } from "./useNavigationController";
 import { useProductCatalogView } from "./useProductCatalogView";
 import { useSelectedStoreData } from "./useSelectedStoreData";
@@ -44,6 +39,20 @@ import { useOrderReconciliation } from "./useOrderReconciliation";
 import { useSessionLifecycle } from "./useSessionLifecycle";
 import { useSyncLifecycle } from "./useSyncLifecycle";
 import { useTawasiPadAction } from "./useTawasiPadAction";
+import { useControllerRuntimeState } from "./useControllerRuntimeState";
+import { useLocalSalesState } from "./useLocalSalesState";
+import { useRemoteReportingState } from "./useRemoteReportingState";
+import { useExpenseFormState } from "./useExpenseFormState";
+import { usePurchaseCatalogState } from "./usePurchaseCatalogState";
+import { useEmployeeInventoryState } from "./useEmployeeInventoryState";
+import { useAdminNavigationState } from "./useAdminNavigationState";
+import { useCartTotals } from "./useCartTotals";
+import { useReportScheduling } from "./useReportScheduling";
+import { useSettlementCycleView } from "./useSettlementCycleView";
+import { useAuthActions } from "./useAuthActions";
+import { useAdminCashboxActions } from "./useAdminCashboxActions";
+import { useSessionValidation } from "./useSessionValidation";
+import { useSettlementInputActions } from "./useSettlementInputActions";
 
 export function useAppController() {
   const { width, height } = useWindowDimensions();
@@ -65,302 +74,101 @@ export function useAppController() {
     }
   }, [tapPlayer]);
 
-  const [isBootstrapping, setIsBootstrapping] = useState(true);
-  const [session, setSession] = useState<AuthSession | null>(null);
+  const {
+    isBootstrapping, setIsBootstrapping, session, setSession, usernameInput, setUsernameInput, 
+    setPasswordInput, passwordInput, setIsLoggingIn, isLoggingIn, activeScreen, setActiveScreen, 
+    isOnline, setIsOnline, setIsSyncing, isSyncing, isSubmittingOrder, setIsRefreshingActiveScreen, 
+    isRefreshingActiveScreen, isSavingTawasi, setIsSavingTawasi, isSavingSupplyPayment, 
+    setIsSavingSupplyPayment, pendingPurchaseDeleteIds, setPendingPurchaseDeleteIds, isSyncingRef, 
+    activeScreenRef, isBuildingOrderRef, inFlightSyncJobIdsRef, syncRetryDelayMsRef, 
+    nextSyncAttemptAtRef, syncWasAvailableRef, syncQueueRef, setSyncRetryTick, syncRetryTick, 
+    pendingOrderSyncMarkIdsRef, reportOrdersSyncVersionRef, heavyReportScreenVersionRef, 
+    hasLoadedCashCarryRef, refreshTimestampsRef, resourceRefreshPromisesRef, 
+    settlementRefreshPromiseRef, latestRemoteSettlementCycleRef, activeScreenRefreshPromiseRef, 
+    refreshActiveScreenDataRef, appStateRef, setStatusMessage, statusMessage, 
+  } = useControllerRuntimeState();
 
-  const [usernameInput, setUsernameInput] = useState("");
-  const [passwordInput, setPasswordInput] = useState("");
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
-
-  const [activeScreen, setActiveScreen] = useState<AppScreenKey>("pos");
-  const [isOnline, setIsOnline] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const isSubmittingOrder = false;
-  const [isRefreshingActiveScreen, setIsRefreshingActiveScreen] =
-    useState(false);
-  const [isSavingTawasi, setIsSavingTawasi] = useState(false);
-  const [isSavingSupplyPayment, setIsSavingSupplyPayment] = useState(false);
-  const [pendingPurchaseDeleteIds, setPendingPurchaseDeleteIds] = useState<
-    Record<string, true>
-  >({});
-  const isSyncingRef = useRef(false);
-  const activeScreenRef = useRef<AppScreenKey>("pos");
-  const isBuildingOrderRef = useRef(false);
-  const inFlightSyncJobIdsRef = useRef<Set<string>>(new Set());
-  const syncRetryDelayMsRef = useRef(SYNC_RETRY_BASE_DELAY_MS);
-  const nextSyncAttemptAtRef = useRef(0);
-  const syncWasAvailableRef = useRef(false);
-  const syncQueueRef = useRef<() => Promise<void>>(async () => {});
-  const [syncRetryTick, setSyncRetryTick] = useState(0);
-  const pendingOrderSyncMarkIdsRef = useRef<Set<string>>(new Set());
-  const reportOrdersSyncVersionRef = useRef(0);
-  const heavyReportScreenVersionRef = useRef(0);
-  const hasLoadedCashCarryRef = useRef(false);
-  const refreshTimestampsRef = useRef<RefreshTimestamps>({});
-  const resourceRefreshPromisesRef = useRef<Map<string, Promise<boolean>>>(
-    new Map(),
-  );
-  const settlementRefreshPromiseRef = useRef<{
-    key: string;
-    promise: Promise<boolean>;
-  } | null>(null);
-  const latestRemoteSettlementCycleRef = useRef<{
-    closedAt: string | null;
-    clientClosureId: string | null;
-    businessDate: string | null;
-  }>({
-    closedAt: null,
-    clientClosureId: null,
-    businessDate: null,
+  const {
+    stores, setStores, selectedStoreId, setSelectedStoreId, orders, setOrders, reportOrders, 
+    setReportOrders, setHeavyReportScreen, heavyReportScreen, dailySettlements, setDailySettlements, 
+    expenses, setExpenses, purchases, setPurchases, inventoryAdjustments, setInventoryAdjustments, 
+    inventoryDestructions, setInventoryDestructions, queue, setQueue, cart, setCart, discountInput, 
+    setDiscountInput, setPosPadInput, posPadInput, setPendingMultiplier, pendingMultiplier, 
+    pendingAmountValue, setPendingAmountValue, cashCarryByStore, setCashCarryByStore, setIsRefundMode, 
+    isRefundMode, isPosProductReordering, setIsPosProductReordering, activePosProductKey, 
+    setActivePosProductKey, cashBoxInput, setCashBoxInput, sharesInput, setSharesInput, 
+    actualRemainingInput, setActualRemainingInput, setSettlementNoteInput, settlementNoteInput, 
+  } = useLocalSalesState({
+    activeScreen, activeScreenRef, 
   });
-  const activeScreenRefreshPromiseRef = useRef<{
-    key: string;
-    promise: Promise<void>;
-  } | null>(null);
-  const refreshActiveScreenDataRef = useRef<
-    (options?: ActiveScreenRefreshOptions) => Promise<void>
-  >(async () => {});
-  const appStateRef = useRef(AppState.currentState);
-  const [statusMessage, setStatusMessage] = useState("جاهز للعمل.");
 
-  const [stores, setStores] = useState<Store[]>([]);
-  const [selectedStoreId, setSelectedStoreId] = useState("");
-
-  const [orders, setOrders] = useState<LocalOrder[]>([]);
-  const [reportOrders, setReportOrders] = useState<LocalOrder[]>([]);
-  const [heavyReportScreen, setHeavyReportScreen] =
-    useState<AppScreenKey>("pos");
-  const [dailySettlements, setDailySettlements] = useState<
-    LocalDailySettlement[]
-  >([]);
-  const [expenses, setExpenses] = useState<LocalExpense[]>([]);
-  const [purchases, setPurchases] = useState<LocalPurchase[]>([]);
-  const [inventoryAdjustments, setInventoryAdjustments] = useState<
-    LocalInventoryAdjustment[]
-  >([]);
-  const [inventoryDestructions, setInventoryDestructions] = useState<
-    LocalInventoryDestruction[]
-  >([]);
-  const [queue, setQueue] = useState<SyncJob[]>([]);
-
-  activeScreenRef.current = activeScreen;
-
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [discountInput, setDiscountInput] = useState("0");
-  const [posPadInput, setPosPadInput] = useState("");
-  const [pendingMultiplier, setPendingMultiplier] = useState<number | null>(
-    null,
-  );
-  const [pendingAmountValue, setPendingAmountValue] = useState<number | null>(
-    null,
-  );
-  const [cashCarryByStore, setCashCarryByStore] = useState<
-    Record<string, number>
-  >({});
-  const [isRefundMode, setIsRefundMode] = useState(false);
-  const [isPosProductReordering, setIsPosProductReordering] = useState(false);
-  const [activePosProductKey, setActivePosProductKey] = useState<string | null>(
-    null,
-  );
-
-  const [cashBoxInput, setCashBoxInput] = useState("");
-  const [sharesInput, setSharesInput] = useState("");
-  const [actualRemainingInput, setActualRemainingInput] = useState("");
-  const [settlementNoteInput, setSettlementNoteInput] = useState("");
-
-  const [dashboardTotals, setDashboardTotals] = useState<
-    DashboardResponse["totals"] | null
-  >(null);
-  const [dashboardSummaries, setDashboardSummaries] = useState<
-    DashboardStoreSummary[]
-  >([]);
-  const [adminCashboxWithdrawals, setAdminCashboxWithdrawals] = useState<
-    ApiCashboxWithdrawal[]
-  >([]);
-  const [adminProductSalesRows, setAdminProductSalesRows] = useState<
-    ApiProductSalesSummaryRow[]
-  >([]);
-  const [remoteOrders, setRemoteOrders] = useState<ApiOrder[]>([]);
-  const [orderReceipts] = useState(() => createOrderReceiptStore(AsyncStorage));
-  const [deletedOrderKeys, setDeletedOrderKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const deletedOrderKeysRef = useRef<ReadonlySet<string>>(new Set());
-  const orderReconcileInFlightRef = useRef(new Set<string>());
-  const orderSnapshotRef = useRef({
-    orders, remoteOrders, token: "", storeId: "", online: false, ready: false,
+  const {
+    dashboardTotals, setDashboardTotals, dashboardSummaries, setDashboardSummaries, 
+    setAdminCashboxWithdrawals, adminCashboxWithdrawals, adminProductSalesRows, 
+    setAdminProductSalesRows, remoteOrders, setRemoteOrders, orderReceipts, deletedOrderKeys, 
+    setDeletedOrderKeys, deletedOrderKeysRef, orderReconcileInFlightRef, orderSnapshotRef, 
+    remoteSettlements, setRemoteSettlements, remoteExpenses, setRemoteExpenses, remotePurchases, 
+    setRemotePurchases, remoteInventoryAdjustments, setRemoteInventoryAdjustments, 
+    remoteInventoryDestructions, setRemoteInventoryDestructions, remoteInventoryStockRows, 
+    setRemoteInventoryStockRows, selectedOrderInvoice, setSelectedOrderInvoice, 
+    setSelectedSettlementDetail, selectedSettlementDetail, setSelectedExpenseDetails, 
+    selectedExpenseDetails, setIsTodayPurchasesInvoiceOpen, isTodayPurchasesInvoiceOpen, 
+  } = useRemoteReportingState({
+    orders, 
   });
-  const [remoteSettlements, setRemoteSettlements] = useState<
-    ApiDailySettlement[]
-  >([]);
-  const [remoteExpenses, setRemoteExpenses] = useState<ApiExpense[]>([]);
-  const [remotePurchases, setRemotePurchases] = useState<ApiPurchase[]>([]);
-  const [remoteInventoryAdjustments, setRemoteInventoryAdjustments] = useState<
-    ApiInventoryAdjustment[]
-  >([]);
-  const [remoteInventoryDestructions, setRemoteInventoryDestructions] = useState<
-    ApiInventoryDestruction[]
-  >([]);
-  const [remoteInventoryStockRows, setRemoteInventoryStockRows] = useState<
-    ApiInventoryStockRow[]
-  >([]);
-  const [selectedOrderInvoice, setSelectedOrderInvoice] =
-    useState<OrderHistoryRow | null>(null);
-  const [selectedSettlementDetail, setSelectedSettlementDetail] =
-    useState<SettlementDayDetail | null>(null);
-  const [selectedExpenseDetails, setSelectedExpenseDetails] =
-    useState<ExpenseRow | null>(null);
-  const [isTodayPurchasesInvoiceOpen, setIsTodayPurchasesInvoiceOpen] =
-    useState(false);
 
-  const [expenseEditingId, setExpenseEditingId] = useState<string | null>(null);
-  const [expenseDateInput, setExpenseDateInput] = useState(
-    toIsoDateOnly(new Date()),
-  );
-  const [expenseCategoryOptions, setExpenseCategoryOptions] = useState<
-    ExpenseCategoryOption[]
-  >(DEFAULT_EXPENSE_CATEGORY_OPTIONS);
-  const [expenseCategoryInput, setExpenseCategoryInput] =
-    useState<ExpenseCategory>("CLEANING");
-  const [newExpenseCategoryLabelInput, setNewExpenseCategoryLabelInput] =
-    useState("");
-  const [expenseDescriptionInput, setExpenseDescriptionInput] = useState("");
-  const [expenseAmountInput, setExpenseAmountInput] = useState("");
-  const [expenseNoteInput, setExpenseNoteInput] = useState("");
-  const [expenseImageLocalUri, setExpenseImageLocalUri] = useState<
-    string | null
-  >(null);
-  const [isPickingExpenseImage, setIsPickingExpenseImage] = useState(false);
-  const [expenseFilterCategory, setExpenseFilterCategory] = useState<
-    "ALL" | ExpenseCategory
-  >("ALL");
-  const [expenseFilterFrom, setExpenseFilterFrom] = useState("");
-  const [expenseFilterTo, setExpenseFilterTo] = useState("");
-  const [expenseFilterText, setExpenseFilterText] = useState("");
+  const {
+    setExpenseEditingId, expenseEditingId, setExpenseDateInput, expenseDateInput, 
+    expenseCategoryOptions, setExpenseCategoryOptions, expenseCategoryInput, setExpenseCategoryInput, 
+    newExpenseCategoryLabelInput, setNewExpenseCategoryLabelInput, setExpenseDescriptionInput, 
+    expenseDescriptionInput, setExpenseAmountInput, expenseAmountInput, setExpenseNoteInput, 
+    expenseNoteInput, setExpenseImageLocalUri, expenseImageLocalUri, isPickingExpenseImage, 
+    setIsPickingExpenseImage, expenseFilterCategory, setExpenseFilterCategory, expenseFilterFrom, 
+    setExpenseFilterFrom, expenseFilterTo, setExpenseFilterTo, expenseFilterText, setExpenseFilterText, 
+  } = useExpenseFormState();
 
-  const [purchaseFilterProduct, setPurchaseFilterProduct] = useState("");
-  const [purchaseFilterFrom, setPurchaseFilterFrom] = useState("");
-  const [purchaseFilterTo, setPurchaseFilterTo] = useState("");
-  const [purchaseInvoiceDateInput, setPurchaseInvoiceDateInput] = useState(
-    () => toIsoDateOnlyInTimeZone(new Date()),
-  );
-  const [activePurchaseInvoiceDate, setActivePurchaseInvoiceDate] = useState(
-    () => toIsoDateOnlyInTimeZone(new Date()),
-  );
-  const [purchaseInvoiceNotesByKey, setPurchaseInvoiceNotesByKey] = useState<
-    Record<string, string>
-  >({});
-  const [purchaseInvoiceNoteInput, setPurchaseInvoiceNoteInput] =
-    useState("");
-  const [tawasiCapitalInput, setTawasiCapitalInput] = useState("");
-  const [tawasiSellPriceInput, setTawasiSellPriceInput] = useState("");
-  const [tawasiNoteInput, setTawasiNoteInput] = useState("");
-  const [supplyPaymentAmountInput, setSupplyPaymentAmountInput] = useState("");
-  const [supplyPaymentNoteInput, setSupplyPaymentNoteInput] = useState("");
-  const [products, setProducts] = useState<LocalProduct[]>(
-    PRODUCT_CATALOG.map((item) => toLocalProduct(item)),
-  );
-  const [productOrderByStore, setProductOrderByStore] = useState<
-    Record<string, string[]>
-  >({});
-  const [todaySupplyInputs, setTodaySupplyInputs] = useState<
-    Record<string, string>
-  >({});
-  const [isProductFormOpen, setIsProductFormOpen] = useState(false);
-  const [productEditingId, setProductEditingId] = useState<string | null>(null);
-  const [newProductNameInput, setNewProductNameInput] = useState("");
-  const [newProductUnitType, setNewProductUnitType] =
-    useState<ProductTemplate["unitType"]>("PIECE");
-  const [newProductSellPriceInput, setNewProductSellPriceInput] = useState("");
-  const [newProductCostPriceInput, setNewProductCostPriceInput] = useState("");
-  const [
-    newProductExcludeFromPurchaseInvoice,
-    setNewProductExcludeFromPurchaseInvoice,
-  ] = useState(false);
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [employeeAbsences, setEmployeeAbsences] = useState<
-    EmployeeAbsenceEntry[]
-  >([]);
-  const [employeeWithdrawals, setEmployeeWithdrawals] = useState<
-    EmployeeWithdrawalEntry[]
-  >([]);
-  const [employeeNameInput, setEmployeeNameInput] = useState("");
-  const [employeeWeeklySalaryInput, setEmployeeWeeklySalaryInput] =
-    useState("");
-  const [employeePayrollWeekStartDayInput, setEmployeePayrollWeekStartDayInput] =
-    useState(DEFAULT_PAYROLL_WEEK_START_DAY);
-  const [employeeEditingId, setEmployeeEditingId] = useState<string | null>(
-    null,
-  );
-  const [absenceEmployeeIdInput, setAbsenceEmployeeIdInput] = useState("");
-  const [absenceDateInput, setAbsenceDateInput] = useState(
-    toIsoDateOnly(new Date()),
-  );
-  const [absenceNoteInput, setAbsenceNoteInput] = useState("");
-  const [withdrawalEmployeeIdInput, setWithdrawalEmployeeIdInput] =
-    useState("");
-  const [withdrawalDateInput, setWithdrawalDateInput] = useState(
-    toIsoDateOnly(new Date()),
-  );
-  const [withdrawalAmountInput, setWithdrawalAmountInput] = useState("");
-  const [withdrawalNoteInput, setWithdrawalNoteInput] = useState("");
-  const [settlementActualInputs, setSettlementActualInputs] = useState<
-    Record<string, string>
-  >({});
-  const [selectedInventoryDestructionProductId, setSelectedInventoryDestructionProductId] =
-    useState("");
-  const [inventoryDestructionQuantityInput, setInventoryDestructionQuantityInput] =
-    useState("");
-  const [inventoryDestructionNoteInput, setInventoryDestructionNoteInput] =
-    useState("");
-  const [inventoryDestructionInputs, setInventoryDestructionInputs] = useState<
-    Record<string, string>
-  >({});
-  const [inventoryDestructionNoteInputs, setInventoryDestructionNoteInputs] =
-    useState<Record<string, string>>({});
-  const [adminFromDateInput, setAdminFromDateInput] = useState("");
-  const [adminToDateInput, setAdminToDateInput] = useState("");
-  const [adminDashboardStoreId, setAdminDashboardStoreId] = useState(
-    ADMIN_DASHBOARD_ALL_STORES,
-  );
-  const [
-    adminCashboxWithdrawalAmountInput,
-    setAdminCashboxWithdrawalAmountInput,
-  ] = useState("");
-  const [adminCashboxWithdrawalNoteInput, setAdminCashboxWithdrawalNoteInput] =
-    useState("");
-  const [adminDatePickerTarget, setAdminDatePickerTarget] = useState<
-    "from" | "to" | null
-  >(null);
-  const [adminDatePickerValue, setAdminDatePickerValue] = useState(new Date());
-  const [adminProductSalesFromInput, setAdminProductSalesFromInput] =
-    useState(() =>
-      toIsoDateOnly(
-        addDays(new Date(), -DEFAULT_ADMIN_PRODUCT_SALES_LOOKBACK_DAYS),
-      ),
-    );
-  const [adminProductSalesToInput, setAdminProductSalesToInput] = useState(() =>
-    toIsoDateOnly(new Date()),
-  );
-  const [
-    selectedAdminProductSalesProductId,
-    setSelectedAdminProductSalesProductId,
-  ] = useState("");
-  const [
-    adminProductSalesDatePickerTarget,
-    setAdminProductSalesDatePickerTarget,
-  ] = useState<"from" | "to" | null>(null);
-  const [
-    adminProductSalesDatePickerValue,
-    setAdminProductSalesDatePickerValue,
-  ] = useState(new Date());
-  const [purchaseDatePickerTarget, setPurchaseDatePickerTarget] = useState<
-    "from" | "to" | null
-  >(null);
-  const [purchaseDatePickerValue, setPurchaseDatePickerValue] =
-    useState(new Date());
-  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
-  const [isMobileNavVisible, setIsMobileNavVisible] = useState(false);
-  const mobileNavTranslateX = useRef(new Animated.Value(420)).current;
-  const mobileNavBackdropOpacity = useRef(new Animated.Value(0)).current;
+  const {
+    purchaseFilterProduct, setPurchaseFilterProduct, purchaseFilterFrom, setPurchaseFilterFrom, 
+    purchaseFilterTo, setPurchaseFilterTo, purchaseInvoiceDateInput, setPurchaseInvoiceDateInput, 
+    activePurchaseInvoiceDate, setActivePurchaseInvoiceDate, setPurchaseInvoiceNotesByKey, 
+    purchaseInvoiceNotesByKey, setPurchaseInvoiceNoteInput, purchaseInvoiceNoteInput, 
+    setTawasiCapitalInput, tawasiCapitalInput, setTawasiSellPriceInput, tawasiSellPriceInput, 
+    setTawasiNoteInput, tawasiNoteInput, setSupplyPaymentAmountInput, supplyPaymentAmountInput, 
+    setSupplyPaymentNoteInput, supplyPaymentNoteInput, products, setProducts, productOrderByStore, 
+    setProductOrderByStore, todaySupplyInputs, setTodaySupplyInputs, setIsProductFormOpen, 
+    isProductFormOpen, setProductEditingId, productEditingId, setNewProductNameInput, 
+    newProductNameInput, setNewProductUnitType, newProductUnitType, setNewProductSellPriceInput, 
+    newProductSellPriceInput, setNewProductCostPriceInput, newProductCostPriceInput, 
+    setNewProductExcludeFromPurchaseInvoice, newProductExcludeFromPurchaseInvoice, 
+  } = usePurchaseCatalogState();
+  const {
+    employees, setEmployees, employeeAbsences, setEmployeeAbsences, employeeWithdrawals, 
+    setEmployeeWithdrawals, setEmployeeNameInput, employeeNameInput, setEmployeeWeeklySalaryInput, 
+    employeeWeeklySalaryInput, setEmployeePayrollWeekStartDayInput, employeePayrollWeekStartDayInput, 
+    setEmployeeEditingId, employeeEditingId, setAbsenceEmployeeIdInput, absenceEmployeeIdInput, 
+    absenceDateInput, setAbsenceDateInput, absenceNoteInput, setAbsenceNoteInput, 
+    setWithdrawalEmployeeIdInput, withdrawalEmployeeIdInput, withdrawalDateInput, 
+    setWithdrawalDateInput, withdrawalAmountInput, setWithdrawalAmountInput, withdrawalNoteInput, 
+    setWithdrawalNoteInput, settlementActualInputs, setSettlementActualInputs, 
+    setSelectedInventoryDestructionProductId, selectedInventoryDestructionProductId, 
+    setInventoryDestructionQuantityInput, inventoryDestructionQuantityInput, 
+    setInventoryDestructionNoteInput, inventoryDestructionNoteInput, setInventoryDestructionInputs, 
+    inventoryDestructionInputs, setInventoryDestructionNoteInputs, inventoryDestructionNoteInputs, 
+  } = useEmployeeInventoryState();
+  const {
+    adminFromDateInput, setAdminFromDateInput, adminToDateInput, setAdminToDateInput, 
+    adminDashboardStoreId, setAdminDashboardStoreId, setAdminCashboxWithdrawalAmountInput, 
+    adminCashboxWithdrawalAmountInput, adminCashboxWithdrawalNoteInput, 
+    setAdminCashboxWithdrawalNoteInput, setAdminDatePickerTarget, adminDatePickerTarget, 
+    setAdminDatePickerValue, adminDatePickerValue, adminProductSalesFromInput, 
+    setAdminProductSalesFromInput, adminProductSalesToInput, setAdminProductSalesToInput, 
+    selectedAdminProductSalesProductId, setSelectedAdminProductSalesProductId, 
+    setAdminProductSalesDatePickerTarget, adminProductSalesDatePickerTarget, 
+    setAdminProductSalesDatePickerValue, adminProductSalesDatePickerValue, setPurchaseDatePickerTarget, 
+    purchaseDatePickerTarget, setPurchaseDatePickerValue, purchaseDatePickerValue, setIsMobileNavOpen, 
+    isMobileNavOpen, isMobileNavVisible, setIsMobileNavVisible, mobileNavTranslateX, 
+    mobileNavBackdropOpacity, 
+  } = useAdminNavigationState();
 
   const authToken = session?.accessToken ?? "";
   const isAdmin = session?.user.role === "ADMIN";
@@ -399,26 +207,11 @@ export function useAppController() {
     width, isPosSplit, selectedStoreId, products, productOrderByStore, 
   });
 
-  const subtotal = useMemo(
-    () =>
-      cart.reduce(
-        (sum, item) => sum + (item.lineTotal ?? item.price * item.quantity),
-        0,
-      ),
-    [cart],
-  );
-
-  const total = useMemo(() => {
-    const discountValue = parseNumberInput(discountInput);
-    return Math.max(subtotal - discountValue, 0);
-  }, [discountInput, subtotal]);
-
-  const padAmountPreview = useMemo(() => {
-    if (pendingAmountValue && pendingAmountValue > 0) {
-      return pendingAmountValue;
-    }
-    return null;
-  }, [pendingAmountValue]);
+  const {
+    subtotal, total, padAmountPreview, 
+  } = useCartTotals({
+    cart, discountInput, pendingAmountValue, 
+  });
 
   const {
     selectedStoreOrders, selectedStoreSettlements, selectedStoreExpenses, selectedStorePurchases, 
@@ -429,132 +222,20 @@ export function useAppController() {
     remoteSettlements, employees, employeeAbsences, employeeWithdrawals, 
   });
 
-  const syncReportOrders = useCallback(
-    (nextOrders: LocalOrder[], immediate = false) => {
-      const version = reportOrdersSyncVersionRef.current + 1;
-      reportOrdersSyncVersionRef.current = version;
+  useReportScheduling({
+    activeScreen, reportOrdersSyncVersionRef, heavyReportScreenVersionRef, orders, setReportOrders, 
+    setHeavyReportScreen, 
+  });
 
-      if (immediate) {
-        setReportOrders(nextOrders);
-        return;
-      }
-
-      InteractionManager.runAfterInteractions(() => {
-        setTimeout(() => {
-          if (reportOrdersSyncVersionRef.current === version) {
-            setReportOrders(nextOrders);
-          }
-        }, 300);
-      });
-    },
-    [],
-  );
-
-  useEffect(() => {
-    syncReportOrders(orders, activeScreen !== "pos");
-  }, [activeScreen, orders, syncReportOrders]);
-
-  useEffect(() => {
-    const version = heavyReportScreenVersionRef.current + 1;
-    heavyReportScreenVersionRef.current = version;
-
-    if (activeScreen === "pos") {
-      setHeavyReportScreen("pos");
-      return;
-    }
-
-    InteractionManager.runAfterInteractions(() => {
-      setTimeout(() => {
-        if (heavyReportScreenVersionRef.current === version) {
-          setHeavyReportScreen(activeScreen);
-        }
-      }, 0);
-    });
-  }, [activeScreen]);
-
-  const shouldComputePurchaseReports =
-    heavyReportScreen === "purchases" || heavyReportScreen === "settlement";
-  const shouldComputeExpenseReports =
-    heavyReportScreen === "expenses" || heavyReportScreen === "settlement";
-  const shouldComputeSettlementReports = heavyReportScreen === "settlement";
-  const shouldComputeEmployeeReports =
-    heavyReportScreen === "employees" || heavyReportScreen === "settlement";
-
-  const settlementCycleStart = useMemo(() => {
-    const candidates: Array<{
-      clientClosureId: string;
-      businessDate: string;
-      closedAt: string;
-    }> = [];
-
-    selectedStoreSettlements.forEach((item) => {
-      if (selectedStoreRemoteSettlementDates.has(item.businessDate)) {
-        return;
-      }
-
-      const candidate = normalizeIsoTimestamp(
-        item.syncedAt ?? item.createdLocallyAt,
-      );
-      if (candidate) {
-        candidates.push({
-          clientClosureId: item.clientClosureId,
-          businessDate: item.businessDate,
-          closedAt: candidate,
-        });
-      }
-    });
-
-    selectedStoreRemoteSettlements.forEach((item) => {
-      const candidate = normalizeIsoTimestamp(item.syncedAt);
-      if (candidate) {
-        candidates.push({
-          clientClosureId: item.clientClosureId,
-          businessDate: item.businessDate,
-          closedAt: candidate,
-        });
-      }
-    });
-
-    if (candidates.length === 0) {
-      return null;
-    }
-
-    return candidates.sort((a, b) => {
-      const dateComparison = b.businessDate.localeCompare(a.businessDate);
-      return dateComparison || b.closedAt.localeCompare(a.closedAt);
-    })[0];
-  }, [
-    selectedStoreRemoteSettlementDates,
-    selectedStoreRemoteSettlements,
-    selectedStoreSettlements,
-  ]);
-  const settlementCycleStartIso = settlementCycleStart?.closedAt ?? null;
-  const settlementCycleStartClosureId =
-    settlementCycleStart?.clientClosureId ?? null;
-
-  const carryInAmount = useMemo(
-    () =>
-      Number(
-        Math.abs(cashCarryByStore[selectedStoreId] ?? 0).toFixed(2),
-      ),
-    [cashCarryByStore, selectedStoreId],
-  );
-
-  const recentAbsenceRows = useMemo(
-    () =>
-      [...selectedStoreAbsences]
-        .sort((a, b) => b.absenceDate.localeCompare(a.absenceDate))
-        .slice(0, 10),
-    [selectedStoreAbsences],
-  );
-
-  const recentWithdrawalRows = useMemo(
-    () =>
-      [...selectedStoreWithdrawals]
-        .sort((a, b) => b.withdrawalDate.localeCompare(a.withdrawalDate))
-        .slice(0, 10),
-    [selectedStoreWithdrawals],
-  );
+  const {
+    shouldComputePurchaseReports, shouldComputeExpenseReports, shouldComputeSettlementReports, 
+    shouldComputeEmployeeReports, settlementCycleStartIso, settlementCycleStartClosureId, 
+    carryInAmount, recentAbsenceRows, recentWithdrawalRows, 
+  } = useSettlementCycleView({
+    selectedStoreId, heavyReportScreen, cashCarryByStore, selectedStoreSettlements, 
+    selectedStoreRemoteSettlementDates, selectedStoreRemoteSettlements, selectedStoreAbsences, 
+    selectedStoreWithdrawals, 
+  });
 
   const {
     allMergedOrderRows, mergedOrderRows, lastTwoCompletedSalesOrders, mergedSettlementRows, 
@@ -771,44 +452,14 @@ export function useAppController() {
     productSupplyRows, 
   });
 
-  const logout = useCallback((message: string) => {
-    setSession(null);
-    setPasswordInput("");
-    refreshTimestampsRef.current = {};
-    void saveObject(STORAGE_KEYS.refreshTimestamps, {});
-    setDashboardTotals(null);
-    setDashboardSummaries([]);
-    setAdminCashboxWithdrawals([]);
-    setAdminProductSalesRows([]);
-    setRemoteOrders([]);
-    setRemoteSettlements([]);
-    setRemoteExpenses([]);
-    setRemotePurchases([]);
-    setRemoteInventoryAdjustments([]);
-    setRemoteInventoryDestructions([]);
-    setRemoteInventoryStockRows([]);
-    setActiveScreen("pos");
-    setStatusMessage(message);
-  }, []);
-
-  const handleApiFailure = useCallback(
-    (error: unknown, fallbackMessage: string) => {
-      if (error instanceof ApiError && error.status === 401) {
-        logout("انتهت الجلسة، سجّل الدخول من جديد.");
-        return;
-      }
-
-      if (isLikelyNetworkError(error)) {
-        setStatusMessage(
-          "تعذر الوصول للسيرفر حالياً، التطبيق يعمل على البيانات المحلية.",
-        );
-        return;
-      }
-
-      setStatusMessage(fallbackMessage);
-    },
-    [logout],
-  );
+  const {
+    logout, handleApiFailure, 
+  } = useAuthActions({
+    setSession, setPasswordInput, setActiveScreen, refreshTimestampsRef, setStatusMessage, 
+    setDashboardTotals, setDashboardSummaries, setAdminCashboxWithdrawals, setAdminProductSalesRows, 
+    setRemoteOrders, setRemoteSettlements, setRemoteExpenses, setRemotePurchases, 
+    setRemoteInventoryAdjustments, setRemoteInventoryDestructions, setRemoteInventoryStockRows, 
+  });
 
   const [storageWriters] = useState(() => {
     const writer = createDeferredArrayWriter({
@@ -876,78 +527,14 @@ export function useAppController() {
     replaceRemotePurchases, 
   });
 
-  const updateAdminCashboxWithdrawalAmountInput = (value: string) => {
-    const normalized = normalizeNumericInputText(value);
-    if (normalized && !/^\d*\.?\d*$/.test(normalized)) {
-      return;
-    }
-    setAdminCashboxWithdrawalAmountInput(normalized);
-  };
-
-  const submitAdminCashboxWithdrawal = useCallback(async () => {
-    if (!isAdmin || !authToken) {
-      setStatusMessage("هذه العملية متاحة للإدارة فقط.");
-      return;
-    }
-
-    if (!isOnline) {
-      setStatusMessage("يجب توفر اتصال بالسيرفر لتسجيل سحب من الصندوق.");
-      return;
-    }
-
-    const amount = Number(
-      parseNumberInput(adminCashboxWithdrawalAmountInput).toFixed(2),
-    );
-    if (amount <= 0) {
-      setStatusMessage("أدخل مبلغ سحب صحيح.");
-      return;
-    }
-
-    if (amount > selectedAdminCashboxRemainingAmount) {
-      setStatusMessage(
-        `مبلغ السحب أكبر من المتبقي الفعلي: ${formatMoney(selectedAdminCashboxRemainingAmount)}.`,
-      );
-      return;
-    }
-
-    const payload: CreateCashboxWithdrawalPayload = {
-      storeId: undefined,
-      amount,
-      note: adminCashboxWithdrawalNoteInput.trim() || undefined,
-      withdrawnAt: new Date().toISOString(),
-    };
-
-    try {
-      const withdrawal = await postCashboxWithdrawal(authToken, payload);
-      setAdminCashboxWithdrawalAmountInput("");
-      setAdminCashboxWithdrawalNoteInput("");
-      await refreshDashboardData();
-      setAdminCashboxWithdrawals((previous) =>
-        [withdrawal, ...previous.filter((item) => item.id !== withdrawal.id)].sort(
-          (a, b) => (b.withdrawnAt ?? "").localeCompare(a.withdrawnAt ?? ""),
-        ),
-      );
-      setStatusMessage(
-        `تم تسجيل سحب ${formatMoney(amount)} من الصندوق العام.`,
-      );
-    } catch (error: unknown) {
-      if (error instanceof ApiError && error.status === 400) {
-        setStatusMessage("تعذر تسجيل السحب: المبلغ أكبر من رصيد الصندوق المتاح.");
-        return;
-      }
-
-      handleApiFailure(error, "تعذر تسجيل سحب الصندوق حالياً.");
-    }
-  }, [
-    adminCashboxWithdrawalAmountInput,
-    adminCashboxWithdrawalNoteInput,
-    authToken,
-    handleApiFailure,
-    isAdmin,
-    isOnline,
-    refreshDashboardData,
-    selectedAdminCashboxRemainingAmount,
-  ]);
+  const {
+    updateAdminCashboxWithdrawalAmountInput, submitAdminCashboxWithdrawal, 
+  } = useAdminCashboxActions({
+    isOnline, setStatusMessage, setAdminCashboxWithdrawals, setAdminCashboxWithdrawalAmountInput, 
+    adminCashboxWithdrawalAmountInput, adminCashboxWithdrawalNoteInput, 
+    setAdminCashboxWithdrawalNoteInput, authToken, isAdmin, selectedAdminCashboxRemainingAmount, 
+    handleApiFailure, refreshDashboardData, 
+  });
 
   const {
     invalidateRefreshResources, refreshActiveScreenData, 
@@ -979,49 +566,11 @@ export function useAppController() {
     purchaseDatePickerTarget, setPurchaseDatePickerValue, purchaseDatePickerValue, 
   });
 
-  const validateSession = useCallback(async () => {
-    if (!authToken || !isOnline) {
-      return;
-    }
-
-    try {
-      const authUser = await fetchMe(authToken);
-      setSession((previous) => {
-        if (!previous) {
-          return previous;
-        }
-
-        const sameUser =
-          previous.user.id === authUser.id &&
-          previous.user.username === authUser.username &&
-          previous.user.role === authUser.role &&
-          previous.user.displayName === authUser.displayName &&
-          previous.user.storeId === authUser.storeId;
-
-        if (sameUser) {
-          return previous;
-        }
-
-        return {
-          ...previous,
-          user: authUser,
-        };
-      });
-
-      if (authUser.role === "CASHIER" && authUser.storeId) {
-        setSelectedStoreId(authUser.storeId);
-      }
-    } catch (error: unknown) {
-      if (error instanceof ApiError && error.status === 401) {
-        logout("انتهت الجلسة، سجّل الدخول من جديد.");
-        return;
-      }
-
-      if (!isLikelyNetworkError(error)) {
-        setStatusMessage("تعذر التحقق من الجلسة الحالية.");
-      }
-    }
-  }, [authToken, isOnline, logout]);
+  const {
+    validateSession, 
+  } = useSessionValidation({
+    setSession, isOnline, setStatusMessage, setSelectedStoreId, authToken, logout, 
+  });
 
   const {
     syncQueue, 
@@ -1084,21 +633,11 @@ export function useAppController() {
     authToken, isCashier, assignedStoreId, logout, 
   });
 
-  const updateCashBoxInput = (value: string) => {
-    const normalized = normalizeNumericInputText(value);
-    if (normalized && !/^\d*\.?\d*$/.test(normalized)) {
-      return;
-    }
-    setCashBoxInput(normalized);
-  };
-
-  const updateSharesInput = (value: string) => {
-    const normalized = normalizeNumericInputText(value);
-    if (normalized && !/^\d*\.?\d*$/.test(normalized)) {
-      return;
-    }
-    setSharesInput(normalized);
-  };
+  const {
+    updateCashBoxInput, updateSharesInput, 
+  } = useSettlementInputActions({
+    setCashBoxInput, setSharesInput, 
+  });
 
   const {
     addProductToCart, addMiscAmountToCart, addIceCreamAmountToCart, addRentAmountToCart, 

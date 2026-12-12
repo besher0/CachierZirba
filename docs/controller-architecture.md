@@ -43,4 +43,25 @@ The session lifecycle, periodic sync lifecycle, order reconciliation and Tawasi 
 
 ## Architecture budget
 
-CI checks the root controller against a 1,700-line ceiling and domain hooks against a 1,000-line ceiling. These are reviewable budgets, not a reason to minify code or move unrelated responsibilities into one file. Prefer typed, cohesive domain hooks. Keep the public screen context compatible and preserve hook execution order.
+CI checks the root controller against a 1,250-line ceiling and domain hooks against a 1,000-line ceiling. These are reviewable budgets, not a reason to minify code or move unrelated responsibilities into one file. Prefer typed, cohesive domain hooks. Keep the public screen context compatible and preserve hook execution order.
+
+## Third extraction
+
+Root controller: 1,639 -> 1,178 lines. 14 additional typed hooks; 43 total extracted hooks across the three major extraction passes. Existing screen contracts remain unchanged.
+
+- useControllerRuntimeState: 57 original lines
+- useLocalSalesState: 44 original lines
+- useRemoteReportingState: 42 original lines
+- useExpenseFormState: 24 original lines
+- usePurchaseCatalogState: 39 original lines
+- useEmployeeInventoryState: 41 original lines
+- useAdminNavigationState: 45 original lines
+- useCartTotals: 20 original lines
+- useReportScheduling: 42 original lines
+- useSettlementCycleView: 83 original lines
+- useAuthActions: 38 original lines
+- useAdminCashboxActions: 72 original lines
+- useSessionValidation: 43 original lines
+- useSettlementInputActions: 15 original lines
+
+The cycle-history filter remains in the root rather than accepting a failed type check. TypeScript, mobile regression scripts and Expo web export passed on the exact candidate sources. The root is a composition layer; native device acceptance testing remains separate.

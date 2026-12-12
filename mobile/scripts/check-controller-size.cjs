@@ -5,7 +5,7 @@ const path = require("node:path");
 // Do not minify or pack unrelated responsibilities into single lines.
 const directory = path.resolve(__dirname, "../src/controllers");
 const mainFile = "useAppController.ts";
-const mainLimit = 1700;
+const mainLimit = 1250;
 const domainLimit = 1000;
 const hooks = fs.readdirSync(directory).filter(name => /^use[A-Z][A-Za-z]+\.ts$/.test(name));
 if (!hooks.includes(mainFile)) throw new Error("Missing root controller");
