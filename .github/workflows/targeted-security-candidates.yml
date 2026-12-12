@@ -1,0 +1,78 @@
+name: Targeted security candidates
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/targeted-security-candidates.yml'
+permissions:
+  contents: read
+jobs:
+  candidates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [backend, mobile]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare narrow compatibility candidate
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          cp package-lock.json /tmp/old-lock.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          if (process.env.PROJECT === 'backend') {
+            p.devDependencies.sqlite3 = p.dependencies.sqlite3;
+            delete p.dependencies.sqlite3;
+          } else {
+            p.overrides = { ...p.overrides, postcss: '^8.5.23' };
+          }
+          fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-fund
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const old = JSON.parse(fs.readFileSync('/tmp/old-lock.json', 'utf8'));
+          const next = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          const delta = [];
+          for (const key of new Set([...Object.keys(old.packages), ...Object.keys(next.packages)])) {
+            if (JSON.stringify(old.packages[key]) !== JSON.stringify(next.packages[key])) delta.push([key, next.packages[key] ?? null]);
+          }
+          const hash = crypto.createHash('sha256').update(JSON.stringify(next)).digest('hex');
+          console.log('CANDIDATE_META ' + JSON.stringify({ count: delta.length, hash, keys: Object.keys(next.packages), header: Object.fromEntries(Object.entries(next).filter(([k]) => k !== 'packages')), manifest: JSON.parse(fs.readFileSync('package.json','utf8')) }));
+          for (const item of delta) console.log('CANDIDATE_ENTRY ' + JSON.stringify(item));
+          NODE
+      - run: npm ci
+      - name: Backend checks
+        if: matrix.project == 'backend'
+        env:
+          NODE_ENV: test
+          DATABASE_URL: ''
+        run: |
+          npm run build
+          npm test -- --runInBand
+          npm run test:e2e -- --runInBand
+      - name: Mobile checks
+        if: matrix.project == 'mobile'
+        run: |
+          npx tsc --noEmit
+          node scripts/test-sync-invalidation.js
+          node scripts/test-order-deletion-sync.js
+          node scripts/test-purchase-invoice-html.js
+          node scripts/test-offline-inventory.js
+          npm run export:web
+      - name: Remaining production advisories
+        if: always()
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
