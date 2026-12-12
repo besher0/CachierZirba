@@ -42,6 +42,8 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: node scripts/test-sync-invalidation.js
+      - run: node scripts/test-order-deletion-sync.js
+      - run: npm run export:web
 
   dependency-audit:
     runs-on: ubuntu-latest
