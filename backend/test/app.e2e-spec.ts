@@ -490,6 +490,7 @@ describe('Zirba API (e2e)', () => {
       orderedAt: '2026-08-27T03:00:00.000Z',
       items: [
         {
+          productClientId: 'inv-cake',
           productName: 'Inventory Cake',
           quantity: 2,
           unitPrice: 20,
@@ -501,7 +502,10 @@ describe('Zirba API (e2e)', () => {
       .post('/api/orders')
       .set('Authorization', `Bearer ${adminToken}`)
       .send(orderPayload)
-      .expect(201);
+      .expect(201)
+      .expect((response) => {
+        expect(response.body.items[0].productClientId).toBe('inv-cake');
+      });
     await request(app.getHttpServer())
       .post('/api/orders')
       .set('Authorization', `Bearer ${adminToken}`)
