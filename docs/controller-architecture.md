@@ -65,3 +65,7 @@ Root controller: 1,639 -> 1,178 lines. 14 additional typed hooks; 43 total extra
 - useSettlementInputActions: 15 original lines
 
 The cycle-history filter remains in the root rather than accepting a failed type check. TypeScript, mobile regression scripts and Expo web export passed on the exact candidate sources. The root is a composition layer; native device acceptance testing remains separate.
+
+## Public context contract
+
+The CI regression check compares the screen, shell and root return keys to the pre-decomposition contract. This is a structural compatibility guard, not a substitute for runtime device testing. Intentional changes to the public context require reviewing and updating the fixture. The guard checks explicit keys and their order; values and behavior are covered separately by TypeScript and existing regression tests.
