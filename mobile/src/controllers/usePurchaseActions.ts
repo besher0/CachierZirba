@@ -106,6 +106,7 @@ export function usePurchaseActions(input: UsePurchaseActionsInput) {
       const payload: CreatePurchasePayload = {
         clientPurchaseId: makeId('pur'),
         storeId: effectiveStoreId,
+        productClientId: row.productClientId,
         productName: row.name,
         quantity: row.receivedToday,
         unitCost: row.costPrice,
@@ -146,6 +147,7 @@ export function usePurchaseActions(input: UsePurchaseActionsInput) {
       const payload: CreatePurchasePayload = {
         clientPurchaseId: record.clientPurchaseId,
         storeId: record.storeId,
+        productClientId: record.productClientId,
         productName: record.productName,
         quantity: record.quantity,
         unitCost: record.unitCost,
@@ -240,7 +242,8 @@ export function usePurchaseActions(input: UsePurchaseActionsInput) {
     const payload: CreatePurchasePayload = {
       clientPurchaseId: makeId('pur'),
       storeId: effectiveStoreId,
-      productName: row.name,
+      productClientId: row.productClientId,
+        productName: row.name,
       quantity,
       unitCost: 0,
       totalCost: 0,

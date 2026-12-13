@@ -32,6 +32,9 @@ export class Purchase {
   @Column({ type: 'varchar', length: 120 })
   productName: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  productClientId: string | null;
+
   @Column({ type: 'real' })
   quantity: number;
 

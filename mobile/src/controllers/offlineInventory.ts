@@ -32,9 +32,9 @@ export function buildOfflineInventory(input: OfflineInventoryInput): Array<Omit<
   const todayReceivedByProduct = new Map<string, number>();
 
   mergedPurchaseRows.forEach((entry) => {
-    const product = productByNormalizedName.get(normalizeProductKey(entry.productName));
-    if (!product) return;
-    const key = product.clientProductId;
+    if (entry.purchaseKind === 'PAYMENT') return;
+    const key = entry.productClientId || productByNormalizedName.get(normalizeProductKey(entry.productName))?.clientProductId;
+    if (!key) return;
     if (entry.purchaseDate === todayDate) {
       todayReceivedByProduct.set(
         key,
@@ -158,6 +158,7 @@ export function buildOfflineInventory(input: OfflineInventoryInput): Array<Omit<
     );
     return {
       productId: product.id,
+      productClientId: product.clientProductId,
       name: product.name,
       unitType: product.unitType,
       sellPrice: product.price,

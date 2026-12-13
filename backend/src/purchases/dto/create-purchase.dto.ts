@@ -26,6 +26,11 @@ export class CreatePurchaseDto {
   @MaxLength(120)
   productName: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  productClientId?: string;
+
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

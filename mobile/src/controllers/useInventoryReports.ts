@@ -49,6 +49,7 @@ export function useInventoryReports(input: UseInventoryReportsInput) {
         const stockRow = stockRowsByProductId.get(product.clientProductId);
         return {
           productId: product.id,
+          productClientId: product.clientProductId,
           name: product.name,
           unitType: product.unitType,
           sellPrice: product.price,
@@ -67,6 +68,7 @@ export function useInventoryReports(input: UseInventoryReportsInput) {
     if (isOnline) {
       return posProducts.map((product) => ({
         productId: product.id,
+          productClientId: product.clientProductId,
         name: product.name,
         unitType: product.unitType,
         sellPrice: product.price,

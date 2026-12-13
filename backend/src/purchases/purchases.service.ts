@@ -47,6 +47,7 @@ export class PurchasesService {
             ...dto,
             storeId: scopedStoreId,
             purchaseKind: dto.purchaseKind ?? 'SUPPLY',
+            productClientId: dto.productClientId?.trim() || null,
             sellPrice: dto.sellPrice ?? null,
             paymentAmount: dto.paymentAmount ?? 0,
             note: dto.note ?? null,
@@ -88,6 +89,10 @@ export class PurchasesService {
 
       if (dto.productName !== undefined) {
         record.productName = dto.productName;
+      }
+
+      if (dto.productClientId !== undefined) {
+        record.productClientId = dto.productClientId?.trim() || null;
       }
 
       if (dto.quantity !== undefined) {

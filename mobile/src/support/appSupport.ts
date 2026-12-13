@@ -92,6 +92,7 @@ export interface ExpenseRow {
 }
 
 export interface PurchaseRow {
+  productClientId?: string | null;
   clientPurchaseId: string;
   purchaseDate: string;
   productName: string;
@@ -118,6 +119,7 @@ export interface NavItem {
 }
 
 export interface ProductSupplyRow {
+  productClientId?: string;
   productId: string;
   name: string;
   unitType: ProductTemplate["unitType"];
@@ -937,6 +939,7 @@ export function mapApiPurchaseToRow(item: ApiPurchase): PurchaseRow {
       item.purchaseDate,
       item.syncedAt ?? item.createdAt,
     ),
+    productClientId: item.productClientId,
     productName: item.productName,
     quantity: item.quantity,
     unitCost: item.unitCost,
@@ -961,6 +964,7 @@ export function mapLocalPurchaseToRow(item: LocalPurchase): PurchaseRow {
       item.purchaseDate,
       item.createdLocallyAt || item.syncedAt,
     ),
+    productClientId: item.productClientId,
     productName: item.productName,
     quantity: item.quantity,
     unitCost: item.unitCost,
