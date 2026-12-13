@@ -1,0 +1,54 @@
+name: Desktop security upgrade evaluation
+on:
+  push:
+    branches: [validation/desktop-security-dec13]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: mobile
+      - run: npm run export:web
+        working-directory: mobile
+      - run: npm install --package-lock-only --ignore-scripts --save-dev electron@45.7.0
+        working-directory: desktop
+      - run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+        working-directory: desktop
+        continue-on-error: true
+      - run: npm ci
+        working-directory: desktop
+      - run: node --check main.js
+        working-directory: desktop
+      - run: npx electron-builder --win --dir
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Emit tested desktop files
+        if: success()
+        working-directory: desktop
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          for(const file of ['package.json','package-lock.json']) {
+            const data=fs.readFileSync(file,'utf8');
+            const chunks=data.match(/[\s\S]{1,4000}/gu)||[];
+            const hash=crypto.createHash('sha256').update(data).digest('hex');
+            for(let i=0;i<chunks.length;i++) console.log('UPGRADE_CHUNK '+JSON.stringify({file,i,count:chunks.length,hash,data:chunks[i]}));
+          }
+          NODE
+      - name: Full desktop audit
+        if: always()
+        working-directory: desktop
+        continue-on-error: true
+        run: npm audit --audit-level=high
