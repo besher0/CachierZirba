@@ -33,7 +33,29 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --package-lock-only --ignore-scripts typeorm@1.1.4
-      - run: npm install --package-lock-only --ignore-scripts --save-dev sqlite3@6.0.1
+      - run: npm uninstall --package-lock-only --ignore-scripts sqlite3
+      - run: npm install --package-lock-only --ignore-scripts --save-dev better-sqlite3
+      - name: Adapt removed SQLite driver for local tests
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          function walk(dir) {
+            for (const ent of fs.readdirSync(dir, {withFileTypes: true})) {
+              const p = path.join(dir, ent.name);
+              if (ent.isDirectory()) walk(p);
+              else if (p.endsWith('.ts')) {
+                const before = fs.readFileSync(p, 'utf8');
+                const after = before.replace(/type: (['"])sqlite\1/g, "type: 'better-sqlite3'").replace(/([=!]==?\s*)(['"])sqlite\2/g, "$1'better-sqlite3'");
+                if (before !== after) {
+                  fs.writeFileSync(p, after);
+                  console.log('Driver adapted: ' + p);
+                }
+              }
+            }
+          }
+          walk('src'); walk('test');
+          NODE
       - run: npm ci
       - run: npm run build
       - run: npm test -- --runInBand
@@ -45,6 +67,21 @@ jobs:
           NODE_ENV: test
           DATABASE_URL: ''
           ZIRBA_TEST_POSTGRES_URL: postgresql://zirba_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zirba_ci
+      - name: Emit exact tested lock and driver changes
+        if: success()
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const crypto = require('node:crypto');
+          const files = ['package.json','package-lock.json', ...cp.execSync('git diff --name-only --relative -- src test',{encoding:'utf8'}).trim().split('\n').filter(Boolean)];
+          for(const file of files) {
+            const data = fs.readFileSync(file,'utf8');
+            const chunks = data.match(/[\s\S]{1,4000}/gu) || [];
+            const hash = crypto.createHash('sha256').update(data).digest('hex');
+            for(let i=0;i<chunks.length;i++) console.log('UPGRADE_CHUNK '+JSON.stringify({file,i,count:chunks.length,hash,data:chunks[i]}));
+          }
+          NODE
       - name: Audit upgraded dependencies
         if: always()
         continue-on-error: true
