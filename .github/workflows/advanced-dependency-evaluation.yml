@@ -113,6 +113,7 @@ jobs:
           p.overrides = {...p.overrides, 'react-native': p.dependencies['react-native'], react: p.dependencies.react};
           fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\n');
           NODE
+          rm package-lock.json
           npm install --package-lock-only --ignore-scripts --no-fund
           node <<'NODE'
           const p = require('./package-lock.json').packages;
@@ -120,8 +121,7 @@ jobs:
           console.log('React Native installations:', rn.map(([k,v])=>[k,v.version]));
           if(rn.length!==1 || rn[0][1].version!=='0.81.5') throw Error('Incompatible React Native peer resolution');
           NODE
-      - name: Evaluate compatible fixes
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund || true
+      # Do not let audit fix reintroduce a conflicting native peer; audit the fresh graph.
       - run: npm ci
       - run: npx tsc --noEmit
       - run: node scripts/test-order-deletion-sync.js
@@ -129,6 +129,21 @@ jobs:
       - run: npm run export:web
       - run: npx expo export --platform android --output-dir dist-android-test
       - run: npx expo export --platform ios --output-dir dist-ios-test
+      - name: Emit exact tested mobile manifest and lock
+        if: success()
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const crypto = require('node:crypto');
+          const files = ['package.json','package-lock.json'];
+          for(const file of files) {
+            const data = fs.readFileSync(file,'utf8');
+            const chunks = data.match(/[\s\S]{1,4000}/gu) || [];
+            const hash = crypto.createHash('sha256').update(data).digest('hex');
+            for(let i=0;i<chunks.length;i++) console.log('UPGRADE_CHUNK '+JSON.stringify({file,i,count:chunks.length,hash,data:chunks[i]}));
+          }
+          NODE
       - name: Audit upgraded dependencies
         if: always()
         continue-on-error: true
