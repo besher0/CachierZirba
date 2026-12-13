@@ -13,3 +13,7 @@ Do not restart production with this build until the database upgrade is approved
 `ops/check-readiness.sh http://127.0.0.1:3003/api` checks liveness and readiness, returning nonzero on HTTP or network failure. Run from an approved host or scheduled monitor. This is a probe, not an installed production monitor or alert. Native Android/iOS device acceptance tests require physical devices or an approved test environment.
 
 No server-side order-deletion ledger or tombstone migration is included.
+
+## Operational checks added
+
+Run the read-only `ops/preflight-financial-product-upgrade.sql` on a verified clone before approving migration. It reports non-finite/out-of-range monetary columns and current-name matching categories; a unique current name is not proof of historical identity. Compare converted totals to business-approved baseline reports. The systemd units under `ops/systemd` are inactive templates for the existing loopback API port. After approved server access and deployment, install the two units and enable the timer; inspect `journalctl -u zirba-readiness.service`. A failed probe is recorded in systemd; remote alert routing still requires an approved notification target.

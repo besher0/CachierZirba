@@ -1,0 +1,16 @@
+[Unit]
+Description=Zirba API and PostgreSQL readiness probe
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=20
+ExecStart=/bin/sh /srv/apps/cachier-zirba/ops/check-readiness.sh http://127.0.0.1:3003/api
+StandardOutput=journal
+StandardError=journal
