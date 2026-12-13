@@ -106,7 +106,7 @@ export function createTypeOrmOptions(
   }
 
   return {
-    type: 'sqlite',
+    type: 'better-sqlite3',
     database: process.env.SQLITE_DB_PATH ?? 'zirba.db',
     entities,
     migrations,

@@ -11,3 +11,7 @@ The remaining audit findings include dependency chains for TypeORM/glob/minimatc
 SQLite is still present in ordinary development npm ci. An omit-dev installation is intended for PostgreSQL, not the SQLite development fallback. Optional peer dependencies may still appear in the production audit.
 
 No runtime configuration, production data or database schema was changed by these dependency updates.
+
+## December 13 upgrade
+
+TypeORM 1.1.4 and better-sqlite3 12.x replace the older ORM and SQLite driver. The production PostgreSQL path remains unchanged; local SQLite now uses the supported synchronous driver. Candidate CI run 49099737891 on Node 20 passed backend build, 74 unit tests and 36 integration tests (SQLite and disposable PostgreSQL, including migration SQL). The candidate npm audit --omit=dev reported zero vulnerabilities, but full development audit still reported 19 moderate findings. No production migration or deployment performed. Production Node 20 must meet TypeORM's minimum 20.19.0; verify actual runtime before deployment.

@@ -490,7 +490,7 @@ export class AdminService {
     const refundedStatusForNetAmount = addParam(OrderStatus.REFUNDED);
 
     const sql =
-      databaseType === 'sqlite'
+      databaseType === 'better-sqlite3'
         ? this.buildSqliteProductSalesQuery({
             whereClause: whereClauses.join(' AND '),
             refundedStatusForSold,
@@ -916,7 +916,7 @@ export class AdminService {
     value: string | undefined,
     databaseType: string,
   ): string | undefined {
-    if (!value || databaseType !== 'sqlite') {
+    if (!value || databaseType !== 'better-sqlite3') {
       return value;
     }
 
