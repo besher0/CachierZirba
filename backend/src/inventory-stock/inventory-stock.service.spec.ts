@@ -20,6 +20,7 @@ type PurchaseQueryBuilderMock = {
   where: jest.Mock;
   andWhere: jest.Mock;
   groupBy: jest.Mock;
+  addGroupBy: jest.Mock;
   getRawMany: jest.Mock;
 };
 
@@ -30,6 +31,7 @@ function createPurchaseQueryBuilder(): PurchaseQueryBuilderMock {
   qb.where = jest.fn(() => qb);
   qb.andWhere = jest.fn(() => qb);
   qb.groupBy = jest.fn(() => qb);
+  qb.addGroupBy = jest.fn(() => qb);
   qb.getRawMany = jest.fn().mockResolvedValue([]);
   return qb;
 }
@@ -176,6 +178,17 @@ describe('InventoryStockService', () => {
         loggedToday: 0,
       }),
     );
+  });
+
+  it('attributes renamed and duplicate-name receipts to their stable product IDs', async () => {
+    purchaseQueryBuilder.getRawMany.mockResolvedValue([
+      { productClientId: 'product-2', productName: 'Cake', quantity: '3' },
+      { productClientId: null, productName: 'Cake', quantity: '2' },
+      { productClientId: 'removed-product', productName: 'Cake', quantity: '99' },
+    ]);
+    const rows = await service.findAll({ storeId }, authUser);
+    expect(rows.map(row => row.loggedToday)).toEqual([2, 3]);
+    expect(purchaseQueryBuilder.addGroupBy).toHaveBeenCalledWith('purchase.productClientId');
   });
 
   it('keeps loggedToday limited to today when cycleStartedAt is provided', async () => {

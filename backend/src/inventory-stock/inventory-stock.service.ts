@@ -50,7 +50,7 @@ export class InventoryStockService {
     );
     const todayReceivedByProduct = new Map<string, number>();
     todayReceivedRows.forEach((row) => {
-      const productClientId = productsByName.get(
+      const productClientId = row.productClientId || productsByName.get(
         this.normalizeProductKey(row.productName),
       );
       if (!productClientId) {
@@ -102,18 +102,20 @@ export class InventoryStockService {
   private async getReceivedRows(
     storeId: string,
     cycleStartedAt?: string,
-  ): Promise<Array<{ productName: string; quantity: string | number }>> {
+  ): Promise<Array<{ productClientId: string | null; productName: string; quantity: string | number }>> {
     const todayDate = this.toDateOnlyInDamascus(new Date());
     const qb = this.purchaseRepository
       .createQueryBuilder('purchase')
       .select('purchase.productName', 'productName')
+      .addSelect('purchase.productClientId', 'productClientId')
       .addSelect('COALESCE(SUM(purchase.quantity), 0)', 'quantity')
       .where('purchase.storeId = :storeId', { storeId })
       .andWhere('purchase.purchaseKind <> :paymentKind', {
         paymentKind: 'PAYMENT',
       })
       .andWhere('purchase.purchaseDate = :todayDate', { todayDate })
-      .groupBy('purchase.productName');
+      .groupBy('purchase.productName')
+      .addGroupBy('purchase.productClientId');
 
     if (cycleStartedAt) {
       qb.andWhere('purchase.syncedAt > :cycleStartedAt', {
@@ -121,7 +123,7 @@ export class InventoryStockService {
       });
     }
 
-    return qb.getRawMany<{ productName: string; quantity: string | number }>();
+    return qb.getRawMany<{ productClientId: string | null; productName: string; quantity: string | number }>();
   }
 
   private resolveStoreForRead(

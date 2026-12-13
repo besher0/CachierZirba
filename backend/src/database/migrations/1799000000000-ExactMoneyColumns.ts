@@ -56,6 +56,10 @@ export class ExactMoneyColumns1799000000000 implements MigrationInterface {
     for (const [table, columns] of Object.entries(MONEY_COLUMNS)) {
       for (const column of columns) {
         const field = '"' + column + '"';
+        const invalid = await queryRunner.query(
+          `SELECT 1 FROM "${table}" WHERE ${field}::text IN ('NaN','Infinity','-Infinity') LIMIT 1`,
+        );
+        if (invalid.length) throw new Error(`Invalid monetary value in ${table}.${column}`);
         await queryRunner.query(
           `ALTER TABLE "${table}" ALTER COLUMN ${field} TYPE numeric(15,2)
              USING round(${field}::text::numeric, 2)`,

@@ -53,6 +53,13 @@ postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
       }
     }
     await db.query('ALTER TABLE "purchases" DROP COLUMN "productClientId"');
+    // Preserve the actual stored legacy value, rather than inventing lost cents.
+    await db.getRepository(Product).save({
+      clientProductId: 'legacy-money', name: 'Legacy price', unitType: 'KG',
+      price: 12345.67, costPrice: 0.1, syncedAt: new Date(),
+    });
+    const [legacy] = await db.query(`SELECT round("price"::text::numeric, 2)::text AS price
+      FROM "products" WHERE "clientProductId" = 'legacy-money'`);
     const runner = db.createQueryRunner();
     await runner.connect();
     await runner.startTransaction();
@@ -66,6 +73,9 @@ postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
     } finally {
       await runner.release();
     }
+    const migrated = await db.getRepository(Product).findOneByOrFail({ clientProductId: 'legacy-money' });
+    expect(migrated.price).toBe(Number(legacy.price));
+    await db.getRepository(Product).delete({ clientProductId: 'legacy-money' });
     const storeRepository = db.getRepository(Store);
     const store = await storeRepository.save({
       name: 'CI store', code: 'CI_STORE', isActive: true, cashCarryAmount: 0,
