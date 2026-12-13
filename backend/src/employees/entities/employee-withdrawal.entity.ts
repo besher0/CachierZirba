@@ -1,3 +1,4 @@
+import { moneyTransformer } from '../../database/money.transformer';
 import {
   Column,
   CreateDateColumn,
@@ -29,7 +30,7 @@ export class EmployeeWithdrawal {
   @JoinColumn({ name: 'storeId' })
   store: Store;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   amount: number;
 
   @Column({ type: 'varchar', length: 10 })

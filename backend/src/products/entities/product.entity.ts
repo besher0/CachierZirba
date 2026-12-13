@@ -1,3 +1,4 @@
+import { moneyTransformer } from '../../database/money.transformer';
 import {
   Column,
   CreateDateColumn,
@@ -22,10 +23,10 @@ export class Product {
   @Column({ type: 'varchar', length: 10 })
   unitType: 'PIECE' | 'KG';
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   price: number;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   costPrice: number;
 
   @Column({ type: 'boolean', default: false })

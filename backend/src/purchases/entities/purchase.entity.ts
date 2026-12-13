@@ -1,4 +1,5 @@
-﻿import {
+import { moneyTransformer } from '../../database/money.transformer';
+import {
   Column,
   CreateDateColumn,
   Entity,
@@ -34,19 +35,19 @@ export class Purchase {
   @Column({ type: 'real' })
   quantity: number;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   unitCost: number;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   totalCost: number;
 
   @Column({ type: 'varchar', length: 20, default: 'SUPPLY' })
   purchaseKind: 'SUPPLY' | 'TAWASI' | 'PAYMENT' | 'STOCK_ONLY';
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   sellPrice: number | null;
 
-  @Column({ type: 'real', default: 0 })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, default: 0 })
   paymentAmount: number;
 
   @Column({ type: 'varchar', length: 10 })

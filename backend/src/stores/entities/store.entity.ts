@@ -1,3 +1,4 @@
+import { moneyTransformer } from '../../database/money.transformer';
 import {
   Column,
   CreateDateColumn,
@@ -29,7 +30,7 @@ export class Store {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
-  @Column({ type: 'real', default: 0 })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, default: 0 })
   cashCarryAmount: number;
 
   @OneToMany(() => Order, (order) => order.store)

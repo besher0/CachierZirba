@@ -1,3 +1,4 @@
+import { moneyTransformer } from '../../database/money.transformer';
 import {
   Column,
   CreateDateColumn,
@@ -43,40 +44,40 @@ export class DailySettlement {
   @Column({ type: 'varchar', length: 10 })
   businessDate: string;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   cashBoxAmount: number;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   sharesAmount: number;
 
-  @Column({ type: 'real', default: 0 })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, default: 0 })
   actualRemainingAmount: number;
 
-  @Column({ type: 'real', default: 0 })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, default: 0 })
   expectedRevenue: number;
 
-  @Column({ type: 'real', default: 0 })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, default: 0 })
   carryInAmount: number;
 
   @Column({ type: Date, nullable: true })
   cycleStartedAt: Date | null;
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   salesAmount: number | null;
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   refundAmount: number | null;
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   expensesAmount: number | null;
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   purchasesAmount: number | null;
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   tawasiAmount: number | null;
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   employeeWithdrawalsAmount: number | null;
 
   @Column({ type: 'integer', nullable: true })
@@ -91,7 +92,7 @@ export class DailySettlement {
   @Column({ type: 'integer', nullable: true })
   withdrawalsCount: number | null;
 
-  @Column({ type: 'real', nullable: true })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, nullable: true })
   paymentsAmount: number | null;
 
   @Column({ type: 'text', nullable: true })
