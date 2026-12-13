@@ -17,6 +17,11 @@ export class UpdatePurchaseDto {
   productName?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  productClientId?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

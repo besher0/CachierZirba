@@ -1,3 +1,4 @@
+import { moneyTransformer } from '../../database/money.transformer';
 import {
   Column,
   CreateDateColumn,
@@ -24,7 +25,7 @@ export class CashboxWithdrawal {
   @JoinColumn({ name: 'storeId' })
   store: Store | null;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   amount: number;
 
   @Column({ type: 'text', nullable: true })

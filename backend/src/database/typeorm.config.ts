@@ -32,6 +32,10 @@ import { AddDashboardAggregationIndexes1796000000000 } from './migrations/179600
 import { CreateInventoryBalances1797000000000 } from './migrations/1797000000000-CreateInventoryBalances';
 import { RebuildLatestInventorySettlementSnapshots1798000000000 } from './migrations/1798000000000-RebuildLatestInventorySettlementSnapshots';
 
+import { ExactMoneyColumns1799000000000 } from './migrations/1799000000000-ExactMoneyColumns';
+
+import { PurchaseProductIdentity1799100000000 } from './migrations/1799100000000-PurchaseProductIdentity';
+
 type DatabaseConfigOverrides = {
   migrations?: DataSourceOptions['migrations'];
   synchronize?: boolean;
@@ -93,6 +97,8 @@ export function createTypeOrmOptions(
         AddDashboardAggregationIndexes1796000000000,
         CreateInventoryBalances1797000000000,
         RebuildLatestInventorySettlementSnapshots1798000000000,
+        ExactMoneyColumns1799000000000,
+        PurchaseProductIdentity1799100000000,
       ],
       migrationsRun: migrations === undefined,
       synchronize,

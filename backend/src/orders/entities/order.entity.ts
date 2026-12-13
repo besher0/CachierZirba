@@ -1,3 +1,4 @@
+import { moneyTransformer } from '../../database/money.transformer';
 import {
   Column,
   CreateDateColumn,
@@ -41,16 +42,16 @@ export class Order {
   @Column({ type: 'varchar', length: 20, default: PaymentMethod.CASH })
   paymentMethod: PaymentMethod;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   subtotal: number;
 
-  @Column({ type: 'real', default: 0 })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, default: 0 })
   discount: number;
 
-  @Column({ type: 'real', default: 0 })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer, default: 0 })
   tax: number;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   total: number;
 
   @Column({ type: 'simple-json' })

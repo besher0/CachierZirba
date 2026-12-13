@@ -15,7 +15,7 @@ const result = buildOfflineInventory({
     { orderedAt: timestamp, status: "COMPLETED", items: [item("a", 3), item("b", 2), item(undefined, 4)] },
     { orderedAt: timestamp, status: "REFUNDED", items: [item("a", 1)] },
   ],
-  mergedPurchaseRows: [{ productName: "Original", quantity: 10, purchaseDate: "2026-12-12", occurredAt: timestamp }],
+  mergedPurchaseRows: [{ productName: "Original", quantity: 10, purchaseDate: "2026-12-12", occurredAt: timestamp }, { productClientId: "a", productName: "Original", quantity: 5, purchaseDate: "2026-12-12", occurredAt: timestamp }, { productClientId: "b", productName: "Original", quantity: 99, purchaseKind: "PAYMENT", purchaseDate: "2026-12-12", occurredAt: timestamp }],
   mergedInventoryDestructions: [{ productClientId: "b", quantity: 1, destroyedAt: timestamp }],
   latestInventoryAdjustmentByProduct: new Map(),
   posProducts: [a,b,c],
@@ -26,5 +26,5 @@ const result = buildOfflineInventory({
   toBusinessDateFromTimestamp: x => x.slice(0,10),
   toIsoDateOnlyInTimeZone: x => x.toISOString().slice(0,10),
 });
-assert.deepEqual(result.map(x => [x.productId,x.remainingQty]), [["local-a",-2],["local-b",-3],["local-c",6]]);
+assert.deepEqual(result.map(x => [x.productId,x.remainingQty]), [["local-a",3],["local-b",-3],["local-c",6]]);
 console.log("Offline stock: stable ID, renamed product, duplicate name, refund and destruction passed.");

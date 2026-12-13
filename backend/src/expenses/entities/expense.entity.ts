@@ -1,4 +1,5 @@
-﻿import {
+import { moneyTransformer } from '../../database/money.transformer';
+import {
   Column,
   CreateDateColumn,
   Entity,
@@ -41,7 +42,7 @@ export class Expense {
   @Column({ type: 'varchar', length: 300 })
   description: string;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   amount: number;
 
   @Column({ type: 'text', nullable: true })

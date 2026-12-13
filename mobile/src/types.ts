@@ -218,6 +218,7 @@ export interface CloudinarySignatureResponse {
 }
 
 export interface CreatePurchasePayload {
+  productClientId?: string | null;
   clientPurchaseId: string;
   storeId: string;
   productName: string;
@@ -233,6 +234,7 @@ export interface CreatePurchasePayload {
 }
 
 export interface UpdatePurchasePayload {
+  productClientId?: string | null;
   productName?: string;
   quantity?: number;
   unitCost?: number;

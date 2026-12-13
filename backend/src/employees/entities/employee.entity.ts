@@ -1,3 +1,4 @@
+import { moneyTransformer } from '../../database/money.transformer';
 import {
   Column,
   CreateDateColumn,
@@ -29,7 +30,7 @@ export class Employee {
   @Column({ type: 'varchar', length: 120 })
   name: string;
 
-  @Column({ type: 'real' })
+  @Column({ type: 'numeric', precision: 15, scale: 2, transformer: moneyTransformer })
   weeklySalary: number;
 
   @Column({ type: 'int', default: 1 })

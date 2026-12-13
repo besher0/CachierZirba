@@ -29,7 +29,7 @@ type LatestSnapshotContext = {
 type PurchaseStockRow = Pick<
   Purchase,
   'productName' | 'quantity' | 'purchaseKind'
-> & { createdAt?: Date; syncedAt?: Date };
+> & { productClientId?: string | null; createdAt?: Date; syncedAt?: Date };
 type OrderStockRow = Pick<Order, 'status' | 'items' | 'orderedAt'>;
 type AdjustmentStockRow = Pick<
   InventoryAdjustment,
@@ -81,7 +81,7 @@ export class InventoryBalancesService {
     purchase: Pick<
       Purchase,
       'storeId' | 'productName' | 'quantity' | 'purchaseKind'
-    > & { createdAt?: Date; syncedAt?: Date },
+    > & { productClientId?: string | null; createdAt?: Date; syncedAt?: Date },
     sign = 1,
   ): Promise<void> {
     const delta = await this.getPurchaseDelta(manager, purchase, sign);
@@ -239,14 +239,14 @@ export class InventoryBalancesService {
     purchase: Pick<
       Purchase,
       'storeId' | 'productName' | 'quantity' | 'purchaseKind'
-    > & { createdAt?: Date; syncedAt?: Date },
+    > & { productClientId?: string | null; createdAt?: Date; syncedAt?: Date },
     sign: number,
   ): Promise<ProductQuantityDelta[]> {
     if (purchase.purchaseKind === 'PAYMENT') {
       return [];
     }
 
-    const productId = await this.resolveProductClientId(
+    const productId = purchase.productClientId || await this.resolveProductClientId(
       manager,
       purchase.productName,
     );
@@ -621,6 +621,7 @@ export class InventoryBalancesService {
       manager.find(Purchase, {
         select: {
           productName: true,
+          productClientId: true,
           quantity: true,
           purchaseKind: true,
           syncedAt: true,
@@ -745,7 +746,7 @@ export class InventoryBalancesService {
         return;
       }
 
-      const productClientId = productsByName.get(
+      const productClientId = purchase.productClientId || productsByName.get(
         this.normalizeProductKey(purchase.productName),
       );
       if (
