@@ -35,6 +35,10 @@
   },
   "private": true,
   "overrides": {
-    "postcss": "^8.5.23"
+    "postcss": "^8.5.23",
+    "react-native": "0.81.5",
+    "react": "19.1.0",
+    "tar": "^8.0.2",
+    "image-size": "^2.0.3"
   }
 }

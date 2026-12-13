@@ -39,6 +39,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      - run: node scripts/check-native-dependencies.cjs
       - run: npm ci
       - run: npx tsc --noEmit
       - run: node scripts/check-controller-size.cjs
@@ -51,6 +52,8 @@ jobs:
       - run: node scripts/test-offline-inventory.js
       - run: node scripts/test-deferred-array-writer.js
       - run: npm run export:web
+      - run: npx expo export --platform android --output-dir dist-android-test
+      - run: npx expo export --platform ios --output-dir dist-ios-test
 
   dependency-audit:
     runs-on: ubuntu-latest
