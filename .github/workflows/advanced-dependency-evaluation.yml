@@ -1,0 +1,90 @@
+name: Advanced dependency upgrade evaluation
+on:
+  push:
+    branches: [validation/dependency-upgrade-dec13]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend-upgrade:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zirba_ci
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: zirba_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U zirba_ci -d zirba_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts typeorm@1.1.4
+      - run: npm install --package-lock-only --ignore-scripts --save-dev sqlite3@6.0.1
+      - run: npm ci
+      - run: npm run build
+      - run: npm test -- --runInBand
+        env:
+          NODE_ENV: test
+          DATABASE_URL: ''
+      - run: npm run test:e2e -- --runInBand
+        env:
+          NODE_ENV: test
+          DATABASE_URL: ''
+          ZIRBA_TEST_POSTGRES_URL: postgresql://zirba_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zirba_ci
+      - name: Audit upgraded dependencies
+        if: always()
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: backend-upgrade-lock
+          path: |
+            backend/package.json
+            backend/package-lock.json
+  mobile-compatible:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Evaluate compatible fixes
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund || true
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: node scripts/test-order-deletion-sync.js
+      - run: node scripts/test-offline-inventory.js
+      - run: npm run export:web
+      - run: npx expo export --platform android --output-dir dist-android-test
+      - run: npx expo export --platform ios --output-dir dist-ios-test
+      - name: Audit upgraded dependencies
+        if: always()
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: mobile-upgrade-lock
+          path: |
+            mobile/package.json
+            mobile/package-lock.json
