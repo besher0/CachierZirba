@@ -1,4 +1,6 @@
 import { DataSource } from 'typeorm';
+import { ExactMoneyColumns1799000000000, MONEY_COLUMNS } from '../src/database/migrations/1799000000000-ExactMoneyColumns';
+import { PurchaseProductIdentity1799100000000 } from '../src/database/migrations/1799100000000-PurchaseProductIdentity';
 import { UserRole } from '../src/auth/enums/user-role.enum';
 import { AuthUser } from '../src/auth/interfaces/auth-user.interface';
 import { createTypeOrmOptions } from '../src/database/typeorm.config';
@@ -43,6 +45,27 @@ postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
       migrationsRun: false,
     });
     await db.initialize();
+    // Simulate the prior column definitions, then exercise the real migration SQL
+    // against this disposable schema, not just TypeORM synchronize.
+    for (const [table, columns] of Object.entries(MONEY_COLUMNS)) {
+      for (const column of columns) {
+        await db.query(`ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE real USING "${column}"::real`);
+      }
+    }
+    await db.query('ALTER TABLE "purchases" DROP COLUMN "productClientId"');
+    const runner = db.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      await new ExactMoneyColumns1799000000000().up(runner);
+      await new PurchaseProductIdentity1799100000000().up(runner);
+      await runner.commitTransaction();
+    } catch (error) {
+      await runner.rollbackTransaction();
+      throw error;
+    } finally {
+      await runner.release();
+    }
     const storeRepository = db.getRepository(Store);
     const store = await storeRepository.save({
       name: 'CI store', code: 'CI_STORE', isActive: true, cashCarryAmount: 0,
@@ -110,6 +133,32 @@ postgresDescribe('PostgreSQL purchase inventory concurrency', () => {
     await db.getRepository(Order).delete({ clientOrderId });
     expect(await orders.reconcile(query, admin)).toEqual({ storeId, existingIds: [], missingIds: query.clientOrderIds });
     expect(await balance()).toBe(before);
+  });
+
+  it('persists cents exactly and keeps purchase stock identity across product renames', async () => {
+    const id = 'pg-stable-purchase';
+    const before = await balance();
+    await db.getRepository(Product).save({
+      clientProductId: 'pg-duplicate-product', name: 'CI Product', unitType: 'KG',
+      price: 123456789.12, costPrice: 0.01, syncedAt: new Date(),
+    });
+    const product = await db.getRepository(Product).findOneByOrFail({ clientProductId: 'pg-duplicate-product' });
+    expect(product.price).toBe(123456789.12);
+    expect(product.costPrice).toBe(0.01);
+    const purchase = await service.create({
+      clientPurchaseId: id, storeId, productName: 'CI Product', productClientId: 'ci-product',
+      quantity: 3, unitCost: 12345678.91, totalCost: 37037036.73, purchaseDate: '2026-08-27',
+    }, admin);
+    expect(purchase.productClientId).toBe('ci-product');
+    expect(purchase.totalCost).toBe(37037036.73);
+    expect(await balance()).toBe(before + 3);
+    await db.getRepository(Product).update({ clientProductId: 'ci-product' }, { name: 'Renamed CI Product' });
+    await service.update(id, { quantity: 4, totalCost: 49382715.64 }, admin);
+    expect(await balance()).toBe(before + 4);
+    await service.remove(id, admin);
+    expect(await balance()).toBe(before);
+    await db.getRepository(Product).delete({ clientProductId: 'pg-duplicate-product' });
+    await db.getRepository(Product).update({ clientProductId: 'ci-product' }, { name: 'CI Product' });
   });
 
   it('handles a bounded burst of concurrent unique sales and duplicate retries', async () => {
